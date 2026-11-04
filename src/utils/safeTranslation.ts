@@ -1,4 +1,4 @@
-import { useCallback, useContext as useContextHook } from 'react'
+import { useCallback, useMemo, useContext as useContextHook } from 'react'
 import { I18nContext } from 'react-i18next'
 
 const fallbackTranslator = {
@@ -38,9 +38,16 @@ export function useSafeTranslation() {
   // Use fallback if context is null or undefined
   const safeCtx: any = ctx || fallbackTranslator
   
-  const tFn =
-    safeCtx?.t ||
-    (safeCtx?.i18n?.t ? safeCtx.i18n.t.bind(safeCtx.i18n) : fallbackTranslator.t)
+  // Keep the translator reference stable: `.bind()` per render would change `t`
+  // every render and re-trigger every effect/callback that depends on it.
+  const ctxT = safeCtx?.t
+  const i18nInstance = safeCtx?.i18n
+  const tFn = useMemo(
+    () =>
+      ctxT ||
+      (i18nInstance?.t ? i18nInstance.t.bind(i18nInstance) : fallbackTranslator.t),
+    [ctxT, i18nInstance, i18nInstance?.language]
+  )
   const readyFlag =
     typeof safeCtx?.ready === 'boolean'
       ? safeCtx.ready
