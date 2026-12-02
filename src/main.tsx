@@ -29,6 +29,7 @@ const Finance = lazy(routeImports.finance)
 const Tasks = lazy(routeImports.tasks)
 const Notes = lazy(routeImports.notes)
 const Canvas = lazy(routeImports.canvas)
+const Worklinks = lazy(routeImports.worklinks)
 // PARKED (intentional): Habits stays lazy-loaded so the chunk is not treated as dead.
 // Hidden from nav; `/habits` redirects home while HABITS_FEATURE_ENABLED is false.
 const Habits = lazy(routeImports.habits)
@@ -156,6 +157,10 @@ const router = createBrowserRouter([
       {
         path: 'canvas/:projectId',
         element: <Canvas />,
+      },
+      {
+        path: 'worklinks',
+        element: <Worklinks />,
       },
       {
         path: 'invoice',

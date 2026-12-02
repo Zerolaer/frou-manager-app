@@ -12,6 +12,7 @@ export const routeImports = {
   tasks: () => import('@/pages/Tasks'),
   notes: () => import('@/pages/Notes'),
   canvas: () => import('@/pages/Canvas'),
+  worklinks: () => import('@/pages/Worklinks'),
   // PARKED (intentional): Habits chunk is kept; page is hidden via HABITS_FEATURE_ENABLED.
   habits: () => import('@/pages/Habits'),
   settings: () => import('@/pages/Settings'),
@@ -34,6 +35,7 @@ const pathToKey: Record<string, RoutePrefetchKey> = {
   '/tasks': 'tasks',
   '/notes': 'notes',
   '/canvas': 'canvas',
+  '/worklinks': 'worklinks',
   '/habits': 'habits',
   '/settings': 'settings',
   '/storybook': 'storybook',

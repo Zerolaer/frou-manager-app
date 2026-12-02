@@ -1,0 +1,114 @@
+/* ===== Worklinks — в стиле Notes: белые карточки, радиус 24px, рамка #E9F2F6, чёрный акцент ===== */
+body.worklinks-mode { overflow: hidden !important; }
+body.worklinks-mode #main-content,
+body.worklinks-mode #app-content-body { overflow: hidden !important; }
+
+.wl-sidebar { background: #fff; border-radius: 24px; border: 1px solid #E9F2F6; padding: 12px; overflow: hidden auto; transition: width .3s cubic-bezier(.4,0,.2,1); }
+.wl-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; min-height: 34px; }
+.wl-sidebar-title { font-size: 14px; font-weight: 600; color: #374151; }
+.wl-sidebar-list { display: flex; flex-direction: column; gap: 4px; }
+.wl-sidebar-sep { height: 1px; background: #F1F5F9; margin: 6px 4px; }
+
+.wl-item-wrap { position: relative; }
+.wl-item-wrap.is-dragging { opacity: .4; }
+.wl-item {
+  width: 100%; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; color: #111827;
+  font-size: 14px; font-weight: 400; text-align: left; cursor: pointer; overflow: hidden; transition: background .2s, border-color .2s, color .2s;
+}
+.wl-item:hover { background: #f9fafb; }
+.wl-item.is-active { background: #000; border-color: #000; color: #fff; }
+.is-collapsed .wl-item { width: 42px; padding: 0; justify-content: center; }
+.wl-item-icon { flex-shrink: 0; color: #94a3b8; }
+.wl-item.is-active .wl-item-icon { color: #fff; }
+.wl-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-item-count { font-size: 12px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+.wl-item.is-active .wl-item-count { color: rgba(255,255,255,.7); }
+
+.wl-item-tools {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 2px;
+  background: #fff; border-radius: 8px; padding: 2px; box-shadow: 0 1px 6px rgba(0,0,0,.12);
+}
+.wl-item-wrap:hover .wl-item-tools { display: flex; }
+.wl-item-tools button { width: 24px; height: 24px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border: 0; background: transparent; border-radius: 6px; color: #6b7280; cursor: pointer; }
+.wl-item-tools button:hover { background: #f3f4f6; color: #111827; }
+.wl-item-tools button.is-danger:hover { background: #fef2f2; color: #dc2626; }
+
+/* Content */
+.wl-content { gap: 14px; }
+.wl-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wl-toolbar-title { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; }
+.wl-toolbar-title h2 { margin: 0; font-size: 16px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-toolbar-count { font-size: 12px; color: #6b7280; background: #f3f4f6; border-radius: 999px; padding: 2px 8px; }
+.wl-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+.wl-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; min-width: 220px; border: 1px solid #E5E7EB; border-radius: 12px; background: #fff; color: #9ca3af; transition: border-color .2s; }
+.wl-search:focus-within { border-color: #000; }
+.wl-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 14px; color: #111827; }
+.wl-search button { padding: 0; width: 20px; height: 20px; display: grid; place-items: center; border: 0; background: transparent; color: #9ca3af; cursor: pointer; }
+
+.wl-launch:disabled { opacity: .4; cursor: not-allowed; }
+.wl-launch-count { background: rgba(255,255,255,.2); border-radius: 999px; padding: 0 7px; font-size: 12px; }
+
+.wl-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; }
+.wl-banner span { flex: 1; }
+.wl-banner button { padding: 0; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+.wl-banner .wl-banner-close { display: grid; place-items: center; font-weight: 400; }
+
+/* Grid + cards */
+.wl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-content: start; }
+.wl-card {
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 14px; min-height: 76px;
+  background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; cursor: pointer; outline: none;
+  transition: border-color .2s, box-shadow .2s, transform .2s;
+}
+.wl-card:hover, .wl-card:focus-visible { border-color: #000; }
+.wl-card.is-pinned { background: #fafafa; }
+.wl-card-icon { width: 44px; height: 44px; flex-shrink: 0; display: grid; place-items: center; border-radius: 12px; background: #f3f4f6; overflow: hidden; }
+.wl-card-icon img { width: 28px; height: 28px; object-fit: contain; }
+.wl-card-letter { font-weight: 600; color: #6b7280; }
+.wl-card-body { flex: 1; min-width: 0; }
+.wl-card-title { font-size: 14px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-card-host { font-size: 12px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-card-group { position: absolute; right: 12px; bottom: 8px; max-width: 45%; font-size: 11px; padding: 1px 8px; border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-card-ext { position: absolute; right: 12px; top: 12px; color: #d1d5db; transition: opacity .15s; }
+.wl-card:hover .wl-card-ext { opacity: 0; }
+.wl-card-actions { position: absolute; right: 8px; top: 8px; display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .15s; background: #fff; border-radius: 10px; padding: 2px; box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.wl-card:hover .wl-card-actions, .wl-card:focus-within .wl-card-actions { opacity: 1; pointer-events: auto; }
+.wl-card-actions button { width: 28px; height: 28px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border: 0; background: transparent; border-radius: 8px; color: #6b7280; cursor: pointer; }
+.wl-card-actions button:hover { background: #f3f4f6; color: #111827; }
+.wl-card-actions button.is-on { color: #000; }
+.wl-card-actions button.is-danger:hover { background: #fef2f2; color: #dc2626; }
+
+/* States */
+.wl-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; text-align: center; color: #6b7280; padding: 24px; }
+.wl-state strong { color: #111827; font-size: 15px; }
+.wl-state p { margin: 0; max-width: 420px; font-size: 13px; }
+.wl-state-error strong { color: #b91c1c; }
+.wl-empty-icon { color: #d1d5db; }
+
+/* Modals */
+.wl-url-field { position: relative; }
+.wl-url-favicon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; z-index: 1; pointer-events: none; }
+.wl-url-field:has(.wl-url-favicon) input { padding-left: 38px; }
+.wl-color-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.wl-color-dot { padding: 0; width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(0,0,0,.08); cursor: pointer; transition: transform .15s; }
+.wl-color-dot:hover { transform: scale(1.1); }
+.wl-color-dot.is-active { outline: 2px solid #000; outline-offset: 2px; }
+
+@media (max-width: 768px) {
+  .wl-search { min-width: 0; flex: 1 1 100%; order: 3; }
+  .wl-grid { grid-template-columns: 1fr; }
+}
+
+/* Иконки не сжимаются и не уезжают из-за глобальных button/svg стилей */
+.wl-card-actions svg, .wl-item-tools svg, .wl-item svg, .wl-search svg { flex-shrink: 0; display: block; }
+
+/* Панель действий группы заменяет счётчик при ховере, а не налезает на название */
+.wl-item-wrap:hover .wl-item-count { visibility: hidden; }
+.wl-item-wrap:hover .wl-item-name { padding-right: 78px; }
+.wl-item-wrap:hover .wl-item.is-active + .wl-item-tools { background: #000; }
+.wl-item-wrap:hover .wl-item.is-active + .wl-item-tools button { color: rgba(255,255,255,.75); }
+.wl-item-wrap:hover .wl-item.is-active + .wl-item-tools button:hover { background: rgba(255,255,255,.15); color: #fff; }
+.wl-item-tools { gap: 0; padding: 0 2px; height: 30px; align-items: center; box-shadow: none; }
+.wl-card-actions { align-items: center; padding: 2px; border: 1px solid #E9F2F6; box-shadow: 0 2px 8px rgba(0,0,0,.08); }

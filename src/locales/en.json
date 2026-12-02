@@ -12,7 +12,8 @@
     "goals": "Goals",
     "invoice": "Invoices",
     "habits": "Habits",
-    "logout": "Logout"
+    "logout": "Logout",
+    "worklinks": "Worklinks"
   },
   "aria": {
     "mainNavigation": "Main navigation",
@@ -42,7 +43,8 @@
     "notes": "Notes",
     "canvas": "Canvas",
     "invoice": "Invoices",
-    "habits": "Habits"
+    "habits": "Habits",
+    "worklinks": "Worklinks"
   },
   "actions": {
     "refresh": "Refresh",
@@ -202,6 +204,23 @@
     }
   },
   "tasks": {
+    "view": {
+      "label": "Board view",
+      "week": "Week",
+      "kanban": "Kanban"
+    },
+    "kanban": {
+      "columns": {
+        "backlog": "Backlog",
+        "todo": "To do",
+        "in_progress": "In progress",
+        "done": "Done"
+      },
+      "addTask": "Add task",
+      "empty": "Add task",
+      "migrationTitle": "Database update required",
+      "migrationText": "The kanban board needs new task fields. Apply this migration in Supabase and reload the page:"
+    },
     "months": {
       "jan": "Jan",
       "feb": "Feb",
@@ -1024,5 +1043,46 @@
     "createFirst": "Create your first habit to start tracking your progress",
     "deleteConfirm": "Are you sure you want to delete this habit? All completion data will be deleted.",
     "deleteHabitTitle": "Delete Habit"
+  },
+  "worklinks": {
+    "all": "All links",
+    "pinned": "Pinned",
+    "noGroup": "No group",
+    "groups": "Groups",
+    "newLink": "New link",
+    "editLink": "Edit link",
+    "newGroup": "New group",
+    "editGroup": "Edit group",
+    "url": "Address (URL)",
+    "invalidUrl": "Enter a valid address, e.g. github.com",
+    "linkTitle": "Title",
+    "linkTitlePlaceholder": "Leave empty to use the site domain",
+    "group": "Group",
+    "groupName": "Group name",
+    "groupNamePlaceholder": "e.g. Morning launch",
+    "bulkLabel": "Add links in bulk",
+    "bulkHelp": "Paste addresses, one per line (optional)",
+    "bulkFound": "Links to add: {{count}}",
+    "openGroup": "Open group",
+    "openAll": "Open all",
+    "copyLink": "Copy address",
+    "search": "Search links…",
+    "clearSearch": "Clear search",
+    "popupBlocked": "The browser blocked {{count}} tab(s). Allow pop-ups for this site in the address bar.",
+    "openRest": "Open the rest",
+    "loading": "Loading links…",
+    "loadError": "Failed to load links",
+    "retry": "Retry",
+    "setupTitle": "Database tables are missing",
+    "setupHint": "Run supabase/migrations/20261101120000_worklinks.sql in your Supabase project's SQL Editor, then press Retry.",
+    "emptyTitle": "No links yet",
+    "emptyHint": "Add your first link or create a group to open several sites with one click.",
+    "nothingFound": "Nothing found",
+    "deleteLinkTitle": "Delete link",
+    "confirmDeleteLink": "Delete this link?",
+    "deleteGroupTitle": "Delete group",
+    "confirmDeleteGroup": "Delete this group? Its links will be kept under “No group”.",
+    "addLink": "Add link",
+    "addGroup": "Add group"
   }
 }

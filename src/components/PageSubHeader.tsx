@@ -1,11 +1,16 @@
+import { useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Plus, Calendar, Target, Bot } from 'lucide-react'
+import { Plus, Calendar, Target, Bot, FolderPlus, CalendarDays, Columns3 } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 import YearSelector from './YearSelector'
 import WeekSelector from './WeekSelector'
 import ProjectFilterDropdown from './ProjectFilterDropdown'
 import { TASK_PROJECT_ALL } from '@/lib/constants'
-import { dispatchTasksSubheaderAction } from '@/lib/tasksSubheaderBridge'
+import {
+  dispatchTasksSubheaderAction,
+  getTasksViewModeSnapshot,
+  subscribeTasksViewMode,
+} from '@/lib/tasksSubheaderBridge'
 import { dispatchFinanceSubheaderAction } from '@/lib/financeSubheaderBridge'
 import type { Project } from '@/types/shared'
 
@@ -34,6 +39,7 @@ export default function PageSubHeader({
 }: PageSubHeaderProps) {
   const location = useLocation()
   const { t } = useSafeTranslation()
+  const tasksViewMode = useSyncExternalStore(subscribeTasksViewMode, getTasksViewModeSnapshot, getTasksViewModeSnapshot)
 
   const getSubHeaderContent = () => {
     switch (location.pathname) {
@@ -53,7 +59,10 @@ export default function PageSubHeader({
           title: t('pages.tasks'),
           actions: [
             { id: 'add-task', label: t('actions.newTask'), icon: Plus, variant: 'primary' as const },
-            { id: 'calendar', label: t('actions.calendar'), icon: Calendar, variant: 'secondary' as const },
+            // Week calendar navigation makes no sense on the kanban board
+            ...(tasksViewMode === 'kanban'
+              ? []
+              : [{ id: 'calendar', label: t('actions.calendar'), icon: Calendar, variant: 'secondary' as const }]),
           ],
         }
       case '/notes':
@@ -61,6 +70,14 @@ export default function PageSubHeader({
           title: t('pages.notes'),
           actions: [
             { id: 'add-note', label: t('actions.newNote'), icon: Plus, variant: 'primary' as const },
+          ],
+        }
+      case '/worklinks':
+        return {
+          title: t('pages.worklinks'),
+          actions: [
+            { id: 'add-link', label: t('worklinks.addLink'), icon: Plus, variant: 'primary' as const },
+            { id: 'add-group', label: t('worklinks.addGroup'), icon: FolderPlus, variant: 'secondary' as const },
           ],
         }
       case '/habits':
@@ -122,6 +139,33 @@ export default function PageSubHeader({
                 }}
               />
             )}
+
+          {location.pathname === '/tasks' && (
+            <div
+              className="view-switch"
+              role="radiogroup"
+              aria-label={t('tasks.view.label')}
+              data-mode={tasksViewMode}
+            >
+              <span className="view-switch__thumb" aria-hidden="true" />
+              {([
+                { mode: 'week', icon: CalendarDays, label: t('tasks.view.week') },
+                { mode: 'kanban', icon: Columns3, label: t('tasks.view.kanban') },
+              ] as const).map(({ mode, icon: Icon, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={tasksViewMode === mode}
+                  className={`view-switch__item ${tasksViewMode === mode ? 'is-active' : ''}`}
+                  onClick={() => dispatchTasksSubheaderAction(mode === 'week' ? 'view-week' : 'view-kanban')}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {subHeaderContent.actions.map((action) => {
             const Icon = action.icon

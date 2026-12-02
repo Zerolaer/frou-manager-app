@@ -5,6 +5,7 @@ import {
   FolderKanban,
   Languages,
   LayoutDashboard,
+  Link2,
   LogOut,
   Settings,
   Wallet,
@@ -108,6 +109,7 @@ export default function UserMenu() {
     { id: 'finance', label: t('nav.finance'), icon: Wallet, to: '/finance' },
     { id: 'notes', label: t('nav.notes'), icon: FileText, to: '/notes' },
     { id: 'canvas', label: t('nav.canvas'), icon: FolderKanban, to: '/canvas' },
+    { id: 'worklinks', label: t('nav.worklinks'), icon: Link2, to: '/worklinks' },
   ]
 
   const secondaryNav: NavItem[] = [

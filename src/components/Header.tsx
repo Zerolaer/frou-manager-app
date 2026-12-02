@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Home, DollarSign, CheckSquare, FileText, LayoutDashboard, Sparkles } from 'lucide-react'
+import { Home, DollarSign, CheckSquare, FileText, LayoutDashboard, Link2, Sparkles } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 import { prefetchRoutePath } from '@/lib/routePrefetch'
 import { HABITS_FEATURE_ENABLED } from '@/lib/featureFlags'
@@ -24,6 +24,7 @@ export default function Header() {
     { to: '/tasks', icon: CheckSquare, label: t('nav.tasks') },
     { to: '/notes', icon: FileText, label: t('nav.notes') },
     { to: '/canvas', icon: LayoutDashboard, label: t('nav.canvas') },
+    { to: '/worklinks', icon: Link2, label: t('nav.worklinks') },
     // PARKED (intentional): Habits is hidden, not removed. See HABITS_FEATURE_ENABLED.
     ...(HABITS_FEATURE_ENABLED
       ? [{ to: '/habits', icon: Sparkles, label: t('nav.habits') }]

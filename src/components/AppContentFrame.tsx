@@ -8,6 +8,7 @@ const SUBHEADER_ROUTES = new Set([
   '/finance',
   '/tasks',
   '/notes',
+  '/worklinks',
   // PARKED (intentional): keep /habits in the set for when the page is restored.
   ...(HABITS_FEATURE_ENABLED ? ['/habits'] : []),
 ])

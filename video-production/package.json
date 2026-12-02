@@ -1,0 +1,23 @@
+{
+  "name": "frovo-commercial",
+  "private": true,
+  "version": "1.0.0",
+  "description": "FROVO 15s vertical commercial (Remotion). Isolated from the main app.",
+  "scripts": {
+    "audio": "node scripts/make-soundtrack.mjs",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts FrovoCommercial out/remotion-master.mp4 --codec=h264 --crf=16 --audio-codec=aac --audio-bitrate=320k",
+    "build": "npm run audio && npm run render && npm run finalize",
+    "finalize": "ffmpeg -y -i out/remotion-master.mp4 -i public/soundtrack.wav -map 0:v -map 1:a -vf \"scale=in_range=pc:out_range=tv,format=yuv420p\" -c:v libx264 -profile:v high -preset slow -crf 15 -r 30 -g 30 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -c:a aac -b:a 320k -ar 48000 -t 15 -movflags +faststart output/frovo-commercial-15s.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.300",
+    "@remotion/google-fonts": "^4.0.300",
+    "@types/react": "^18.3.12",
+    "lucide-react": "^0.453.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.300",
+    "typescript": "^5.6.3"
+  }
+}

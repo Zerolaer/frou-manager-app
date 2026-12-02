@@ -21,7 +21,12 @@ import { useSafeTranslation } from '@/utils/safeTranslation'
 import { getPriorityColor, getPriorityText } from '@/lib/taskHelpers'
 import { logger } from '@/lib/monitoring'
 import { Repeat, Plus } from 'lucide-react'
-import { registerTasksSubheaderHandler } from '@/lib/tasksSubheaderBridge'
+import {
+  registerTasksSubheaderHandler,
+  setTasksViewModeSnapshot,
+  type TasksViewMode,
+} from '@/lib/tasksSubheaderBridge'
+import ProjectKanbanBoard, { type BoardStatus } from '@/components/tasks/ProjectKanbanBoard'
 import { formatTagWithTime, hasTagOrTime } from '@/lib/scheduledTime'
 
 // Task Context Menu component with smart positioning
@@ -186,6 +191,12 @@ export default function Tasks(){
     switch (action) {
       case 'add-task':
         setOpenNewTask(true)
+        break
+      case 'view-week':
+        setViewModeForActive('week')
+        break
+      case 'view-kanban':
+        setViewModeForActive('kanban')
         break
       case 'calendar':
         setShowCalendar((prev) => {
@@ -658,6 +669,32 @@ export default function Tasks(){
   const [projects, setProjects] = React.useState<Project[]>([])
   const [activeProject, setActiveProject] = React.useState<string|null>(TASK_PROJECT_ALL)
   const [selectedProjectIds, setSelectedProjectIds] = React.useState<string[]>([])
+  // Board view per project (week calendar or kanban), remembered across visits
+  const [viewModes, setViewModes] = React.useState<Record<string, TasksViewMode>>(() => {
+    try {
+      const raw = localStorage.getItem('frovo_tasks_view_modes')
+      const parsed = raw ? JSON.parse(raw) : null
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  })
+  const viewMode: TasksViewMode = viewModes[activeProject || TASK_PROJECT_ALL] === 'kanban' ? 'kanban' : 'week'
+  function setViewModeForActive(mode: TasksViewMode) {
+    const key = activeProject || TASK_PROJECT_ALL
+    setViewModes((prev) => {
+      const next = { ...prev, [key]: mode }
+      try { localStorage.setItem('frovo_tasks_view_modes', JSON.stringify(next)) } catch { /* quota */ }
+      return next
+    })
+  }
+  React.useEffect(() => {
+    setTasksViewModeSnapshot(viewMode)
+  }, [viewMode])
+  React.useEffect(() => () => setTasksViewModeSnapshot('week'), [])
+  /** Kanban column the next created task should land in ("+" on a column). */
+  const newTaskBoardStatusRef = React.useRef<BoardStatus | null>(null)
+
   const [projectsCollapsed, setProjectsCollapsed] = React.useState(() => {
     const saved = localStorage.getItem('frovo_projects_collapsed')
     return saved === 'true'
@@ -1677,11 +1714,19 @@ const projectColorById = React.useMemo(() => {
       console.log(`🔄 Creating RECURRING task only (not creating single task)`)
       console.log(`📅 Target date for recurring task: ${format(targetDate, 'yyyy-MM-dd')} (day=${targetDate.getDate()})`)
       await createRecurringTasks(targetDate, resolvedProject, title, desc, priority, tag, todos, recurringSettings, scheduledTime)
+      newTaskBoardStatusRef.current = null
+      if (viewMode === 'kanban') setRefreshTrigger((n) => n + 1)
       return // CRITICAL: Don't create a single task if it's recurring!
     } else {
       // Create single task
+    const boardStatus = newTaskBoardStatusRef.current
+    newTaskBoardStatusRef.current = null
+    const boardFields: Record<string, unknown> =
+      boardStatus && boardStatus !== 'todo'
+        ? { board_status: boardStatus, ...(boardStatus === 'done' ? { status: TASK_STATUSES.CLOSED } : {}) }
+        : {}
     const { data, error } = await supabase.from('tasks_items')
-      .insert({ project_id: resolvedProject, title, description: desc, date: key, position: nextPos, priority, tag, scheduled_time: scheduledTime, todos, user_id: uid })
+      .insert({ project_id: resolvedProject, title, description: desc, date: key, position: nextPos, priority, tag, scheduled_time: scheduledTime, todos, user_id: uid, ...boardFields })
       .select('id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,tasks_projects(name)').single()
       
     if (!error && data){
@@ -1704,6 +1749,7 @@ const projectColorById = React.useMemo(() => {
       setTasks(map)
       setTaskTitle(''); setTaskDesc('')
       setOpenNewTask(false)
+      if (viewMode === 'kanban') setRefreshTrigger((n) => n + 1)
     } else if (error) {
       logger.error('Error creating task:', error)
       }
@@ -2864,6 +2910,20 @@ const projectColorById = React.useMemo(() => {
 
       {/* Right area: content */}
       <section className="tasks-board">
+        {viewMode === 'kanban' && uid && activeProject ? (
+          <ProjectKanbanBoard
+            userId={uid}
+            activeProject={activeProject}
+            selectedProjectIds={selectedProjectIds}
+            refreshKey={refreshTrigger}
+            onOpenTask={(task) => setViewTask(task)}
+            onAddTask={(status) => {
+              newTaskBoardStatusRef.current = status
+              setTaskDate(new Date())
+              setOpenNewTask(true)
+            }}
+          />
+        ) : (
         <div className="week-grid">
             <div className="week-head">
               <WeekTimeline
@@ -3115,6 +3175,7 @@ const projectColorById = React.useMemo(() => {
             )
           })}
           </div>
+        )}
       </section>
 
       {/* Modal: new project */}
@@ -3122,7 +3183,7 @@ const projectColorById = React.useMemo(() => {
         open={openNewTask} 
         projects={projects} 
         activeProject={activeProject} 
-        onClose={()=>setOpenNewTask(false)} 
+        onClose={()=>{ newTaskBoardStatusRef.current = null; setOpenNewTask(false) }} 
         dateLabel={taskDate ? format(taskDate, "d MMMM, EEEE") : ""} 
         initialDate={taskDate || new Date()}
         onSubmit={async (title, desc, prio, tag, todos, projId, date, recurringSettings, scheduledTime)=>{ await createTask(title, desc, prio, tag, todos, projId, date, recurringSettings, scheduledTime) }} 

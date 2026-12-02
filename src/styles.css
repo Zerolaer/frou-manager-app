@@ -255,12 +255,14 @@ body.home-mode .app-content-well--with-subheader #app-content-body {
 
 /* Tasks / Notes: keep internal scroll in page layout */
 body.tasks-mode .app-content-well--with-subheader,
-body.notes-mode .app-content-well--with-subheader {
+body.notes-mode .app-content-well--with-subheader,
+body.worklinks-mode .app-content-well--with-subheader {
   overflow: hidden !important;
 }
 
 body.tasks-mode .app-content-well--with-subheader #app-content-body,
-body.notes-mode .app-content-well--with-subheader #app-content-body {
+body.notes-mode .app-content-well--with-subheader #app-content-body,
+body.worklinks-mode .app-content-well--with-subheader #app-content-body {
   flex: 1 !important;
   min-height: 0 !important;
   overflow: hidden !important;

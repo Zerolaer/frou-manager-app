@@ -91,6 +91,7 @@ export default function App(){
     const isNotes = pathname.includes('notes')
     const isCanvas = pathname.includes('canvas')
     const isInvoice = pathname.includes('invoice')
+    const isWorklinks = pathname.includes('worklinks')
     const isSettings = pathname.includes('settings')
     const isHome = pathname === '/'
 
@@ -99,7 +100,7 @@ export default function App(){
     }
 
     // Remove all mode classes
-    document.body.classList.remove('tasks-mode', 'finance-mode', 'notes-mode', 'canvas-mode', 'invoice-mode', 'settings-mode', 'home-mode')
+    document.body.classList.remove('tasks-mode', 'finance-mode', 'notes-mode', 'canvas-mode', 'worklinks-mode', 'invoice-mode', 'settings-mode', 'home-mode')
     
     // Add appropriate mode class
     if (isTasks) {
@@ -133,6 +134,8 @@ export default function App(){
         mainContent.style.overflowX = ''
         mainContent.style.maxHeight = ''
       }
+    } else if (isWorklinks) {
+      document.body.classList.add('worklinks-mode')
     } else if (isInvoice) {
       document.body.classList.add('invoice-mode')
       // Reset finance styles

@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, Home, Wallet, ListTodo, StickyNote, LayoutDashboard, Goal, Receipt, Sparkles } from "lucide-react";
+import { ChevronLeft, Home, Wallet, ListTodo, StickyNote, LayoutDashboard, Link2, Goal, Receipt, Sparkles } from "lucide-react";
 import { useTranslation } from 'react-i18next';
 import SidebarItem from "./SidebarItem";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -21,6 +21,7 @@ export default function Sidebar() {
     { to: "/tasks", label: t('nav.tasks'), icon: ListTodo },
     { to: "/notes", label: t('nav.notes'), icon: StickyNote },
     { to: "/canvas", label: t('nav.canvas'), icon: LayoutDashboard },
+    { to: "/worklinks", label: t('nav.worklinks'), icon: Link2 },
     { to: "/invoice", label: t('nav.invoice'), icon: Receipt },
     // PARKED (intentional): Habits is hidden, not removed. See HABITS_FEATURE_ENABLED.
     ...(HABITS_FEATURE_ENABLED
