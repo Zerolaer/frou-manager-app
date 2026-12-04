@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabaseClient'
 import { isSessionFresh } from '@/lib/authFlow'
+import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 /** Redirect authenticated users away from login/signup/forgot-password. */
 export function useGuestOnly(redirectTo = '/') {
@@ -16,7 +17,8 @@ export function useGuestOnly(redirectTo = '/') {
     const goApp = () => {
       if (!mounted || redirectedRef.current) return
       redirectedRef.current = true
-      navigate(redirectTo, { replace: true })
+      // A page that sent the user to log in (e.g. OAuth consent) wins over the default target.
+      navigate(getPostLoginRedirect(redirectTo), { replace: true })
     }
 
     const stayOnPage = () => {

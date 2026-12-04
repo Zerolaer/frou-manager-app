@@ -1084,5 +1084,20 @@
     "confirmDeleteGroup": "Delete this group? Its links will be kept under “No group”.",
     "addLink": "Add link",
     "addGroup": "Add group"
+  },
+  "oauthConsent": {
+    "title": "{{app}} wants to access your Frovo account",
+    "account": "Account:",
+    "willBeAbleTo": "{{app}} will be able to:",
+    "permRead": "see your projects and tasks",
+    "permWrite": "create and edit projects and tasks, and move tasks across the kanban board",
+    "revokeHint": "You can revoke access at any time in the connected app’s settings.",
+    "approve": "Allow",
+    "deny": "Deny",
+    "unknownApp": "An app",
+    "missingId": "Invalid link: authorization_id is missing.",
+    "loadFailed": "Could not load the access request. Start connecting again.",
+    "decisionFailed": "Could not save your decision. Please try again.",
+    "redirecting": "Returning you to the app…"
   }
 }

@@ -45,4 +45,44 @@ folder and approve the server when asked.
 | `create_tasks` | batch-create tasks (column, priority, tag, date, checklist) |
 | `update_task` | edit / move between columns or projects (`done` also completes the task) |
 
-ChatGPT and claude.ai need a remote (HTTPS + OAuth) version of this server — next stage.
+Tool code is shared with the remote server: `supabase/functions/_shared/frou-mcp/tools.mjs`.
+
+---
+
+# Remote MCP (ChatGPT, claude.ai)
+
+```
+ChatGPT / Claude ──HTTPS──► Edge Function `mcp` ──(user token, RLS)──► Supabase
+        │                         ▲
+        └── OAuth 2.1 (Supabase Auth) ── consent page /oauth/consent in the app
+```
+
+- Endpoint: `https://anugfsevzdpsehfzflji.supabase.co/functions/v1/mcp`
+- Code: `supabase/functions/mcp/index.ts` → `supabase/functions/_shared/frou-mcp/http.mjs`
+- Consent page: `src/pages/OAuthConsent.tsx` (route `/oauth/consent`)
+- Stateless Streamable HTTP; each request is validated with `auth.getClaims` and runs as that user.
+
+## One-time setup (Supabase Dashboard)
+
+1. **Authentication → OAuth Server**: enable; *Authorization Path* = `/oauth/consent`;
+   turn on *Dynamic client registration* (ChatGPT and Claude register themselves).
+2. **Authentication → URL Configuration → Site URL**: the production app URL (the consent page lives there).
+3. **Settings → JWT Keys**: migrate to asymmetric keys (ECC/RSA). Recommended: tokens are verified locally
+   and OIDC `openid` scope works only with asymmetric keys.
+4. Deploy the frontend (so `/oauth/consent` exists in production).
+5. Deploy the function:
+
+   ```powershell
+   npx supabase functions deploy mcp --no-verify-jwt
+   ```
+
+   Optional secrets for a custom domain: `MCP_PUBLIC_SUPABASE_URL`, `MCP_RESOURCE_URL`, `MCP_AUTH_ISSUER`.
+
+## Connect
+
+- **claude.ai / Claude Desktop**: Settings → Connectors → *Add custom connector* → the endpoint URL.
+- **ChatGPT**: Settings → Apps & Connectors → Advanced → *Developer mode* on → *Create* connector →
+  the endpoint URL, authentication *OAuth*.
+- **Claude Code** (remote instead of local): `claude mcp add --transport http frou <endpoint URL>`.
+
+Each client opens the Frou sign-in + consent page once. Access can be revoked by removing the connector.

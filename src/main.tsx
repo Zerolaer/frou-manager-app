@@ -25,6 +25,7 @@ const Login = lazy(routeImports.login)
 const Signup = lazy(routeImports.signup)
 const ForgotPassword = lazy(routeImports.forgotPassword)
 const ResetPassword = lazy(routeImports.resetPassword)
+const OAuthConsent = lazy(routeImports.oauthConsent)
 const Finance = lazy(routeImports.finance)
 const Tasks = lazy(routeImports.tasks)
 const Notes = lazy(routeImports.notes)
@@ -125,6 +126,11 @@ const router = createBrowserRouter([
   {
     path: '/reset-password',
     element: withAuthSuspense(<ResetPassword />),
+  },
+  {
+    // Supabase OAuth 2.1 consent for MCP clients (ChatGPT, Claude); handles its own sign-in redirect.
+    path: '/oauth/consent',
+    element: withAuthSuspense(<OAuthConsent />),
   },
   {
     path: '/',

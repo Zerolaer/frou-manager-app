@@ -10,6 +10,7 @@ import AuthDivider from '@/components/auth/AuthDivider'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
 import { useGuestOnly } from '@/hooks/useGuestOnly'
 import { mapAuthError, mapAuthException } from '@/lib/authFlow'
+import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 export default function Login() {
   const [email, setEmail] = useState('')
@@ -43,7 +44,7 @@ export default function Login() {
       }
 
       if (data?.session) {
-        navigate('/', { replace: true })
+        navigate(getPostLoginRedirect('/'), { replace: true })
       } else {
         setError(t('login.sessionCreateFailed'))
       }

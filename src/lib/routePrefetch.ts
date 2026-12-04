@@ -7,6 +7,7 @@ export const routeImports = {
   signup: () => import('@/pages/Signup'),
   forgotPassword: () => import('@/pages/ForgotPassword'),
   resetPassword: () => import('@/pages/ResetPassword'),
+  oauthConsent: () => import('@/pages/OAuthConsent'),
   home: () => import('@/pages/Home'),
   finance: () => import('@/pages/Finance'),
   tasks: () => import('@/pages/Tasks'),
