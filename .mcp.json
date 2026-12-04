@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "frou": {
+      "command": "node",
+      "args": ["mcp/frou/server.mjs"]
+    }
+  }
+}
