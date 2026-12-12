@@ -14,6 +14,7 @@ import { useModalConfirm } from '@/utils/modalConfirm'
 import RecurringTaskBlock from '@/components/RecurringTaskBlock'
 import { toCivilDate } from '@/lib/dateUtils'
 import type { Todo, Project } from '@/types/shared'
+import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 
 type Task = {
   id: string
@@ -71,12 +72,17 @@ export default function MobileTaskModal({ open, onClose, task, onUpdated, onUpda
     }
   }, [task])
 
+  const { userId } = useSupabaseAuth()
+
   // Load projects
   useEffect(() => {
+    if (!userId) return
     const loadProjects = async () => {
+      // Own projects only: shared ones are a desktop feature for now.
       const { data, error } = await supabase
         .from('tasks_projects')
         .select('id, name')
+        .eq('user_id', userId)
         .order('name')
       
       if (!error && data) {
@@ -84,7 +90,7 @@ export default function MobileTaskModal({ open, onClose, task, onUpdated, onUpda
       }
     }
     loadProjects()
-  }, [t])
+  }, [t, userId])
 
   const save = async (isAutoSave = false) => {
     if (!task) return

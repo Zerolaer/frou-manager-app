@@ -399,6 +399,40 @@ body.canvas-mode #app-content-body {
   z-index: 3;
 }
 
+/* Действие «Создать задачу» и метка «Есть задача»: под блоком, ниже нижнего порта */
+.canvas-node-task {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 8px;
+  z-index: 21;
+  display: flex;
+  white-space: nowrap;
+}
+
+.canvas-node-task--action {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.canvas-node-wrap:hover .canvas-node-task--action,
+.canvas-node-wrap:focus-within .canvas-node-task--action {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .canvas-node-wrap.is-selected .canvas-node-task--action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+:root .canvas-node-task button.btn.btn-outline {
+  min-height: 26px;
+  padding: 5px 10px;
+}
+
 .canvas-ports {
   position: absolute;
   inset: 0;

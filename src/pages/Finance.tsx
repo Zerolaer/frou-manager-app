@@ -11,7 +11,7 @@ import NewCategoryMenu from '@/components/finance/NewCategoryMenu'
 import NewCellMenu from '@/components/finance/NewCellMenu'
 import AnnualStatsModal from '@/components/AnnualStatsModal'
 import FinanceChatPanel from '@/components/finance/FinanceChatPanel'
-import { UnifiedModal, useModalActions } from '@/components/ui/ModalSystem'
+import { UnifiedModal, ModalFooter, ModalButton, useModalActions } from '@/components/ui/ModalSystem'
 import { CoreInput } from '@/components/ui/CoreInput'
 import { YearDropdown } from '@/components/ui/UnifiedDropdown'
 import TypeDropdown from '@/components/TypeDropdown'
@@ -148,6 +148,10 @@ export default function Finance(){
   const [cellClipboard, setCellClipboard] = useState<EntryLite[]|null>(null)
   const [cellCanCopy, setCellCanCopy] = useState(false)
   const [cellEntries, setCellEntries] = useState<EntryLite[]|null>(null)
+
+  // Month balance breakdown (read-only). entries === null while loading
+  const [breakdownOpen, setBreakdownOpen] = useState(false)
+  const [breakdown, setBreakdown] = useState<{ month: number; entries: Array<{ category_id: string; amount: number; currency: string | null; note: string | null }> | null }>({ month: 0, entries: null })
 
   const [showStats, setShowStats] = useState(false)
   const [showAIChat, setShowAIChat] = useState(false)
@@ -313,6 +317,58 @@ export default function Finance(){
 
   const aggregatedIncomeByParent = useMemo(() => computeDescendantSums(incomeRaw), [incomeRaw])
   const aggregatedExpenseByParent = useMemo(() => computeDescendantSums(expenseRaw), [expenseRaw])
+
+  async function openBreakdown(month: number) {
+    setBreakdown({ month, entries: null })
+    setBreakdownOpen(true)
+    // Same filters as reloadFinanceData, narrowed to one month
+    const { data, error } = await supabase
+      .from('finance_entries')
+      .select('category_id,amount,currency,note')
+      .eq('year', year)
+      .eq('month', month + 1)
+      .eq('included', true)
+      .order('position')
+    if (error) logger.error('Error loading month breakdown:', error)
+    setBreakdown(prev => prev.month === month ? { month, entries: data ?? [] } : prev)
+  }
+
+  // Lines come from the same category values that add up to balanceByMonth
+  function renderBreakdownGroup(title: string, list: Cat[], total: number, sign: 1 | -1) {
+    const m = breakdown.month
+    const signed = (v: number) => fmtEUR(sign * v || 0) // `|| 0` avoids "-0 €"
+    const toEUR = (e: { amount: number; currency: string | null }) => convertToEUR(Number(e.amount) || 0, (e.currency || 'EUR') as 'EUR' | 'USD' | 'GEL')
+    return (
+      <div>
+        <div className="finance-section">
+          <span>{title}</span>
+          <span>{signed(total)}</span>
+        </div>
+        {list.map(c => {
+          const value = c.values?.[m] ?? 0
+          const entries = (breakdown.entries ?? []).filter(e => e.category_id === c.id)
+          if (value === 0 && entries.length === 0) return null
+          // Records are listed only when they reconcile with the value shown in the table
+          const reconciled = Math.abs(entries.reduce((s, e) => s + toEUR(e), 0) - value) < 0.005
+          const parent = c.parent_id ? findCatById(c.parent_id, list) : undefined
+          return (
+            <div key={c.id} className="mt-3">
+              <div className="flex items-center justify-between gap-2 px-2.5 mb-1 text-sm font-medium text-gray-900">
+                <span className="truncate">{parent ? `${parent.name} · ${c.name}` : c.name}</span>
+                <span className="shrink-0">{signed(value)}</span>
+              </div>
+              {reconciled && entries.map((e, idx) => (
+                <div key={idx} className="entry-row text-sm">
+                  <span className="entry-note truncate">{e.note || '—'}</span>
+                  <span className="entry-amount shrink-0">{signed(toEUR(e))}</span>
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
 
   async function addCategory(){
     const name = newName.trim()
@@ -710,7 +766,15 @@ export default function Finance(){
           <div className="finance-cell"><div className="cell-head summary-title balance-title">{t('finance.balance')}</div></div>
           {balanceByMonth.map((v,i)=>(
             <div className={"finance-cell " + (isCurrentYear && i===currentMonth ? "col-current" : "")} key={i}>
-              <div className="cell-head summary-value balance-value">{fmtEUR(v)}</div>
+              <button
+                type="button"
+                className="cell-btn summary-value balance-value"
+                aria-haspopup="dialog"
+                aria-label={`${t('finance.balance')} ${translatedMonths[i]} ${year}: ${fmtEUR(v)}`}
+                onClick={() => openBreakdown(i)}
+              >
+                {fmtEUR(v)}
+              </button>
             </div>
           ))}
         </div>
@@ -844,6 +908,28 @@ export default function Finance(){
           }}
         />
       )}
+
+      <UnifiedModal
+        open={breakdownOpen}
+        onClose={()=>setBreakdownOpen(false)}
+        title={`${t('finance.balance')} — ${translatedMonths[breakdown.month]} ${year}`}
+        footer={
+          <ModalFooter
+            className="w-full"
+            left={<span className="text-sm font-semibold text-gray-900">{t('finance.total')}: {fmtEUR(balanceByMonth[breakdown.month])}</span>}
+            right={<ModalButton variant="secondary" onClick={()=>setBreakdownOpen(false)}>{t('actions.close')}</ModalButton>}
+          />
+        }
+      >
+        {breakdown.entries === null ? (
+          <div className="text-sm text-gray-500">{t('common.loading')}</div>
+        ) : (
+          <div className="space-y-4">
+            {renderBreakdownGroup(t('finance.income'), incomeRaw, totalIncomeByMonth[breakdown.month], 1)}
+            {renderBreakdownGroup(t('finance.expense'), expenseRaw, totalExpenseByMonth[breakdown.month], -1)}
+          </div>
+        )}
+      </UnifiedModal>
 
       <AnnualStatsModal
         open={showStats}

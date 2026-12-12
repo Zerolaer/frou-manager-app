@@ -16,6 +16,8 @@ export type CanvasNode = {
   text: string
   accent?: CanvasCardAccent
   kind?: CanvasNodeKind
+  /** Задача, созданная из этого блока (tasks_items.id) */
+  taskId?: string
 }
 
 export type CanvasEdge = {
@@ -131,6 +133,9 @@ export function normalizeBoardState(raw: unknown): CanvasBoardState {
         text: typeof entry.text === 'string' ? entry.text : '',
         kind,
         ...(accent ? { accent } : {}),
+        ...(typeof entry.taskId === 'string' && entry.taskId
+          ? { taskId: entry.taskId }
+          : {}),
       }
     }),
     edges: Array.isArray(p.edges)

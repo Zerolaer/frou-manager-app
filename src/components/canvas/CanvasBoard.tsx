@@ -27,6 +27,9 @@ import { useModalConfirm } from '@/utils/modalConfirm'
 import { sendCanvasAILayout } from '@/features/canvas/ai/client'
 import { compileGeneratedBoard } from '@/features/canvas/ai/compileGeneratedBoard'
 import { CanvasAiPromptModal } from '@/components/canvas/CanvasAiPromptModal'
+import { useCanvasTaskLink } from '@/components/canvas/useCanvasTaskLink'
+import { ModalButton } from '@/components/ui/ModalSystem'
+import { badgeVariants } from '@/components/ui/badge'
 import {
   defaultNodeSize,
   isPortSide,
@@ -496,6 +499,54 @@ export function CanvasBoard({
   const historyFutureRef = useRef<BoardHistorySnapshot[]>([])
   const [historyTick, setHistoryTick] = useState(0)
 
+  /** Связи блок → задача живут вне undo/redo, чтобы откат не разрешал создать дубль */
+  const taskLinksRef = useRef(
+    new Map(
+      initialBoard.nodes.flatMap((n) =>
+        n.taskId ? [[n.id, n.taskId] as const] : []
+      )
+    )
+  )
+
+  const withTaskLinks = useCallback(
+    (list: CanvasNode[]) =>
+      list.map((n) => {
+        const taskId = taskLinksRef.current.get(n.id)
+        if (n.taskId === taskId) return n
+        const { taskId: _old, ...rest } = n
+        return taskId ? { ...rest, taskId } : rest
+      }),
+    []
+  )
+
+  const boardWithTask = useCallback(
+    (nodeId: string, taskId: string | null): CanvasBoardState => ({
+      nodes: nodesRef.current.map((n) => {
+        if (n.id !== nodeId) return n
+        const { taskId: _old, ...rest } = n
+        return taskId ? { ...rest, taskId } : rest
+      }),
+      edges: edgesRef.current,
+      viewport: viewportStateRef.current,
+      sections: sectionsRef.current,
+    }),
+    []
+  )
+
+  const applyTaskLink = useCallback(
+    (nodeId: string, taskId: string | null) => {
+      if (taskId) taskLinksRef.current.set(nodeId, taskId)
+      else taskLinksRef.current.delete(nodeId)
+      const next = boardWithTask(nodeId, taskId)
+      nodesRef.current = next.nodes
+      setNodes(withTaskLinks)
+      onPersist(projectId, next)
+    },
+    [boardWithTask, withTaskLinks, onPersist, projectId]
+  )
+
+  const taskLink = useCanvasTaskLink({ projectId, boardWithTask, applyTaskLink })
+
   const pushHistory = useCallback(() => {
     const snap = cloneBoardSnapshot(
       nodesRef.current,
@@ -522,7 +573,7 @@ export function CanvasBoard({
     )
     const prevSnap = past.pop()!
     historyFutureRef.current.push(current)
-    setNodes(prevSnap.nodes)
+    setNodes(withTaskLinks(prevSnap.nodes))
     setEdges(prevSnap.edges)
     setSections(prevSnap.sections)
     setSelectedIds([])
@@ -545,7 +596,7 @@ export function CanvasBoard({
     )
     const nextSnap = future.pop()!
     historyPastRef.current.push(current)
-    setNodes(nextSnap.nodes)
+    setNodes(withTaskLinks(nextSnap.nodes))
     setEdges(nextSnap.edges)
     setSections(nextSnap.sections)
     setSelectedIds([])
@@ -1150,6 +1201,13 @@ export function CanvasBoard({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Пока открыта задача (или фокус на её кнопке), горячие клавиши доски молчат
+      if (
+        taskLink.isOpen ||
+        (e.target as HTMLElement)?.closest?.('[data-canvas-task]')
+      ) {
+        return
+      }
       const tag = (e.target as HTMLElement)?.tagName
       const editingField =
         tag === 'TEXTAREA' ||
@@ -1245,6 +1303,7 @@ export function CanvasBoard({
     pushHistory,
     redo,
     undo,
+    taskLink.isOpen,
   ])
 
   useEffect(() => {
@@ -2108,7 +2167,7 @@ export function CanvasBoard({
                 }
                 onDoubleClick={(e) => {
                   const el = e.target as HTMLElement
-                  if (el.closest('[data-canvas-port]')) return
+                  if (el.closest('[data-canvas-port], [data-canvas-task]')) return
                   e.stopPropagation()
                   setEditingCardId(node.id)
                   const fromTitle = !!el.closest('[data-card-title-zone]')
@@ -2134,7 +2193,7 @@ export function CanvasBoard({
                 onPointerDownCapture={(e) => {
                   if (e.button !== 0) return
                   const target = e.target as HTMLElement
-                  if (target.closest('[data-canvas-port]')) return
+                  if (target.closest('[data-canvas-port], [data-canvas-task]')) return
 
                   const inBodyField = !!target.closest('[data-card-body]')
                   const inTitleField = !!target.closest('.canvas-node-title')
@@ -2306,6 +2365,30 @@ export function CanvasBoard({
                       }
                     }}
                   />
+                </div>
+
+                <div
+                  data-canvas-task=""
+                  className={`canvas-node-task ${node.taskId ? '' : 'canvas-node-task--action'}`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  {node.taskId ? (
+                    <button
+                      type="button"
+                      className={badgeVariants({ variant: 'secondary' })}
+                      onClick={() => void taskLink.openTask(node)}
+                    >
+                      {t('canvas.hasTask')}
+                    </button>
+                  ) : (
+                    <ModalButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => taskLink.openCreate(node)}
+                    >
+                      {t('canvas.createTask')}
+                    </ModalButton>
+                  )}
                 </div>
 
                 {showPorts && (
@@ -2712,6 +2795,7 @@ export function CanvasBoard({
           void generateAiLayout(prompt)
         }}
       />
+      {taskLink.modals}
     </div>
   )
 }

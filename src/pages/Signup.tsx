@@ -10,6 +10,7 @@ import AuthDivider from '@/components/auth/AuthDivider'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
 import { useGuestOnly } from '@/hooks/useGuestOnly'
 import { authRedirectUrl, mapAuthError, mapAuthException } from '@/lib/authFlow'
+import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 import { MIN_PASSWORD_LENGTH } from '@/lib/passwordPolicy'
 
@@ -54,7 +55,7 @@ export default function Signup() {
       }
 
       if (data.session) {
-        navigate('/', { replace: true })
+        navigate(getPostLoginRedirect('/'), { replace: true })
         return
       }
 

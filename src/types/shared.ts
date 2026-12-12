@@ -41,6 +41,7 @@ export type TaskItem = {
   project_name?: string | null;
   recurring_task_id?: string | null;
   parent_task_id?: string | null; // For subtasks opened as tasks
+  created_by?: string | null; // Author; loaded only for projects shared with me
   created_at?: string;
   updated_at?: string;
 }

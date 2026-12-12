@@ -23,9 +23,12 @@ type Props = {
   projects?: { id: string; name: string }[]
   activeProject?: string | null
   initialDate?: Date
+  /** Предзаполнение извне: черновик в localStorage не читается и не трогается */
+  initialValues?: { title: string; description: string }
+  allowRecurring?: boolean
 }
 
-export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, projects = [], activeProject, initialDate }: Props){
+export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, projects = [], activeProject, initialDate, initialValues, allowRecurring = true }: Props){
   const { t } = useSafeTranslation()
   const { createStandardFooter } = useModalActions()
   const [recurringSettings, setRecurringSettings] = useState<RecurringSettings>({ isRecurring: false })
@@ -52,6 +55,13 @@ export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, proje
 
   // Load saved draft from localStorage
   useEffect(() => {
+    if (open && initialValues) {
+      form.reset()
+      todoManager.clearTodos()
+      form.setField('title', initialValues.title)
+      form.setField('description', initialValues.description)
+      return
+    }
     if (open) {
       // If initialDate is provided, clear draft to avoid date conflicts
       if (initialDate) {
@@ -106,7 +116,7 @@ export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, proje
 
   // Save draft to localStorage whenever form changes
   useEffect(() => {
-    if (open) {
+    if (open && !initialValues) {
       const draft = {
         title: form.fields.title.value,
         description: form.fields.description.value,
@@ -159,7 +169,7 @@ export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, proje
         todoManager.clearTodos()
         setRecurringSettings({ isRecurring: false })
         // Clear draft from localStorage after successful submission
-        localStorage.removeItem('frovo_task_draft')
+        if (!initialValues) localStorage.removeItem('frovo_task_draft')
         onClose()
       } catch (error) {
         logger.error('Failed to create task:', error)
@@ -398,11 +408,13 @@ export default function TaskAddModal({ open, onClose, onSubmit, dateLabel, proje
         </div>
 
         {/* Настройки повторения */}
-        <RecurringTaskSettings
-          settings={recurringSettings}
-          onChange={setRecurringSettings}
-          startDate={form.fields.selectedDate.value}
-        />
+        {allowRecurring && (
+          <RecurringTaskSettings
+            settings={recurringSettings}
+            onChange={setRecurringSettings}
+            startDate={form.fields.selectedDate.value}
+          />
+        )}
       </div>
     </UnifiedModal>
   )

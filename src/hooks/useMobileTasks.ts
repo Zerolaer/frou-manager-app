@@ -50,6 +50,8 @@ export function useMobileTasks(date: Date, activeProject: string) {
     const { data, error } = await supabase
       .from('tasks_projects')
       .select('id,name,color')
+      // Mobile shows own data only; RLS would also return projects shared with me.
+      .eq('user_id', userId)
       .order('created_at', { ascending: true })
     if (!error && data) {
       setProjects(
@@ -72,6 +74,7 @@ export function useMobileTasks(date: Date, activeProject: string) {
       let query = supabase
         .from('tasks_items')
         .select(TASK_SELECT)
+        .eq('user_id', userId)
         .eq('date', dateKey)
         .order('position', { ascending: true })
 
@@ -82,6 +85,7 @@ export function useMobileTasks(date: Date, activeProject: string) {
       let weekQuery = supabase
         .from('tasks_items')
         .select('date')
+        .eq('user_id', userId)
         .gte('date', weekStartKey)
         .lte('date', weekEndKey)
 

@@ -1,6 +1,6 @@
 # Frou MCP (local)
 
-Local MCP server that lets Claude manage Frou Manager projects and kanban tasks as you.
+Local MCP server that lets Claude work with the Tasks, Finance, Notes, Canvas and Work Links tabs as you.
 All requests go through Supabase with your own session, so RLS limits it to your data.
 
 ## 1. Sign in (once)
@@ -36,16 +36,22 @@ folder and approve the server when asked.
 
 ## Tools
 
-| Tool | What it does |
-|---|---|
-| `whoami` | which account the server acts as |
-| `list_projects` | projects with task counts per column |
-| `get_project` | project board: tasks grouped by `backlog / todo / in_progress / done` |
-| `create_project` | new project |
-| `create_tasks` | batch-create tasks (column, priority, tag, date, checklist) |
-| `update_task` | edit / move between columns or projects (`done` also completes the task) |
+| Tab | Read | Change |
+|---|---|---|
+| Tasks | `list_projects`, `get_project`, `list_tasks` | `create_project`, `update_project`, `delete_project`, `create_tasks`, `update_task`, `delete_tasks` |
+| Finance | `get_finance_overview`, `get_finance_entries`, `get_finance_cell` | `add_finance_entries`, `update_finance_entry`, `delete_finance_entries`, `set_finance_cell_total`, `copy_finance_cell`, `create_finance_category`, `rename_finance_category`, `delete_finance_category` |
+| Notes | `list_note_folders`, `list_notes`, `get_note` | `create_note_folder`, `update_note_folder`, `delete_note_folder`, `create_note`, `update_note`, `delete_notes` |
+| Canvas | `canvas_guide`, `list_canvases`, `get_canvas` | `create_canvas`, `edit_canvas`, `arrange_canvas`, `rename_canvas`, `delete_canvas` |
+| Work Links | `list_worklinks` | `create_link_group`, `update_link_group`, `delete_link_group`, `add_links`, `update_link`, `delete_links` |
 
-Tool code is shared with the remote server: `supabase/functions/_shared/frou-mcp/tools.mjs`.
+`whoami` shows which account the server acts as. Delete tools are marked destructive, so clients can ask before running them.
+
+Not covered: creating recurring task series, Habits, Invoices, Settings.
+
+A Canvas board that is open in the app does not refresh by itself: reload the page after MCP edits.
+
+Tool code is shared with the remote server: `supabase/functions/_shared/frou-mcp/` (one module per tab).
+Tests: `npx vitest run src/tests/unit/frouMcp.test.ts`.
 
 ---
 

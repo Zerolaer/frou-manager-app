@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Plus, Calendar, Target, Bot, FolderPlus, CalendarDays, Columns3 } from 'lucide-react'
+import { Plus, Calendar, Target, Bot, FolderPlus, CalendarDays, Columns3, Share2 } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 import YearSelector from './YearSelector'
 import WeekSelector from './WeekSelector'
@@ -10,6 +10,8 @@ import {
   dispatchTasksSubheaderAction,
   getTasksViewModeSnapshot,
   subscribeTasksViewMode,
+  getTasksAccessSnapshot,
+  subscribeTasksAccess,
 } from '@/lib/tasksSubheaderBridge'
 import { dispatchFinanceSubheaderAction } from '@/lib/financeSubheaderBridge'
 import type { Project } from '@/types/shared'
@@ -40,6 +42,9 @@ export default function PageSubHeader({
   const location = useLocation()
   const { t } = useSafeTranslation()
   const tasksViewMode = useSyncExternalStore(subscribeTasksViewMode, getTasksViewModeSnapshot, getTasksViewModeSnapshot)
+  const tasksAccess = useSyncExternalStore(subscribeTasksAccess, getTasksAccessSnapshot, getTasksAccessSnapshot)
+  /** Someone else's project: kanban board only, no calendar or project filter. */
+  const isSharedProject = tasksAccess === 'editor' || tasksAccess === 'viewer'
 
   const getSubHeaderContent = () => {
     switch (location.pathname) {
@@ -58,9 +63,14 @@ export default function PageSubHeader({
         return {
           title: t('pages.tasks'),
           actions: [
-            { id: 'add-task', label: t('actions.newTask'), icon: Plus, variant: 'primary' as const },
+            ...(tasksAccess === 'viewer'
+              ? []
+              : [{ id: 'add-task', label: t('actions.newTask'), icon: Plus, variant: 'primary' as const }]),
+            ...(tasksAccess === 'owner'
+              ? [{ id: 'share', label: t('sharing.share'), icon: Share2, variant: 'secondary' as const }]
+              : []),
             // Week calendar navigation makes no sense on the kanban board
-            ...(tasksViewMode === 'kanban'
+            ...(tasksViewMode === 'kanban' || isSharedProject
               ? []
               : [{ id: 'calendar', label: t('actions.calendar'), icon: Calendar, variant: 'secondary' as const }]),
           ],
@@ -140,7 +150,11 @@ export default function PageSubHeader({
               />
             )}
 
-          {location.pathname === '/tasks' && (
+          {location.pathname === '/tasks' && isSharedProject && (
+            <span className="text-sm text-gray-500 whitespace-nowrap">{t(`sharing.roles.${tasksAccess}`)}</span>
+          )}
+
+          {location.pathname === '/tasks' && !isSharedProject && (
             <div
               className="view-switch"
               role="radiogroup"

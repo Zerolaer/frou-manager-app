@@ -26,6 +26,7 @@ const Signup = lazy(routeImports.signup)
 const ForgotPassword = lazy(routeImports.forgotPassword)
 const ResetPassword = lazy(routeImports.resetPassword)
 const OAuthConsent = lazy(routeImports.oauthConsent)
+const InviteAccept = lazy(() => import('./pages/InviteAccept'))
 const Finance = lazy(routeImports.finance)
 const Tasks = lazy(routeImports.tasks)
 const Notes = lazy(routeImports.notes)
@@ -131,6 +132,11 @@ const router = createBrowserRouter([
     // Supabase OAuth 2.1 consent for MCP clients (ChatGPT, Claude); handles its own sign-in redirect.
     path: '/oauth/consent',
     element: withAuthSuspense(<OAuthConsent />),
+  },
+  {
+    // Project invite link; works signed out and offers sign-in / sign-up first.
+    path: '/invite',
+    element: withAuthSuspense(<InviteAccept />),
   },
   {
     path: '/',

@@ -19,6 +19,7 @@ import CustomDatePicker from '@/components/ui/CustomDatePicker'
 import { format, parseISO, isAfter, isEqual } from 'date-fns'
 import { sanitizeRichTextHtml } from '@/lib/dataValidation'
 import { useModalConfirm } from '@/utils/modalConfirm'
+import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 import '@/notes.css'
 
 // CSS animations for checkboxes
@@ -107,11 +108,20 @@ type Props = {
   splitView?: boolean // Enable 50/50 split view mode
   onUpdateBoard?: (taskId: string, todos: Todo[]) => void // Прямое обновление доски
   onSubtaskDateChange?: (subtask: Task | null, isSave?: boolean) => void // Обновление подзадачи при изменении даты
+  /**
+   * Set for a task from someone else's project: no moving or recurrence; a viewer can only read.
+   * UI only — the database policies are what enforce it.
+   */
+  shared?: { readOnly: boolean; canDelete: boolean }
 }
 
-export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpdateRecurrence, onOpenTask, onCancel, noBackdrop, position, customZIndex, disableBackdropClick, splitView, onUpdateBoard, onSubtaskDateChange }: Props) {
+export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpdateRecurrence, onOpenTask, onCancel, noBackdrop, position, customZIndex, disableBackdropClick, splitView, onUpdateBoard, onSubtaskDateChange, shared }: Props) {
+  const readOnly = !!shared?.readOnly
+  // `inert` blocks clicks, focus and typing for everything inside (not typed by React 18).
+  const lockProps: object = readOnly ? { inert: '' } : {}
   const { t, i18n } = useSafeTranslation()
   const { alert } = useModalConfirm()
+  const { userId } = useSupabaseAuth()
   const modalContentRef = useRef<HTMLDivElement>(null)
   
   
@@ -190,7 +200,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
       
       // Sync todos with actual subtask statuses from database when opening parent task
       // This ensures todos reflect the current state of subtasks
-      if (task?.todos && Array.isArray(task.todos) && task.todos.length > 0) {
+      if (!readOnly && task?.todos && Array.isArray(task.todos) && task.todos.length > 0) {
         const todosWithTaskId = task.todos.filter((t: Todo) => (t as any).taskId && (t as any).isTask)
         if (todosWithTaskId.length > 0) {
           // Load actual statuses of all subtasks from database
@@ -415,15 +425,15 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
   useEffect(() => {
     if (!open) return
     ;(async () => {
-      const { data } = await supabase
-        .from('tasks_projects')
-        .select('id,name')
-        .order('created_at', { ascending: true })
+      let query = supabase.from('tasks_projects').select('id,name')
+      // My tasks can only move between my projects; a shared task needs its project's name.
+      if (!shared && userId) query = query.eq('user_id', userId)
+      const { data } = await query.order('created_at', { ascending: true })
       setProjects(
         filterVisibleTaskProjects((data as Project[]) || [], t('projects.uncategorized'))
       )
     })()
-  }, [open, t])
+  }, [open, t, userId, !!shared])
 
   // Auto-save title and description with debounce
   // Use ref to track if we're currently saving to prevent loops
@@ -578,6 +588,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
       logger.debug('❌ Save skipped: no task')
       return
     }
+    if (readOnly) return
 
     // Allow saving even with empty title for other fields
     const finalTitle = title.trim() || task.title || 'Untitled Task'
@@ -604,7 +615,8 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
       date: date || null, // Allow null dates
       todos,
       status,
-      project_id: projectId || null,
+      // Only the owner may move a task between projects.
+      ...(shared ? {} : { project_id: projectId || null }),
     }
 
     logger.debug('📤 Updates payload:', updates)
@@ -1593,11 +1605,14 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
         disableBackdropClick={true}
         splitView={splitView}
       rightContent={
+        readOnly ? undefined :
         <div ref={menuRef}>
           <CoreMenu
             options={[
               { value: 'duplicate', label: t('tasks.duplicate') },
-              { value: 'delete', label: t('actions.delete'), destructive: true },
+              ...(!shared || shared.canDelete
+                ? [{ value: 'delete', label: t('actions.delete'), destructive: true }]
+                : []),
             ]}
             onSelect={(value) => {
               if (value === 'duplicate') {
@@ -1628,7 +1643,8 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
       ) : (
       <div className="flex h-full">
         {/* Left Column */}
-        <div className="w-[60%] space-y-6 overflow-y-auto p-6">
+        <div className="w-[60%] overflow-y-auto p-6">
+        <div className="space-y-6" {...lockProps}>
           {/* Title */}
           <div className="space-y-2">
             <label className="text-sm font-medium text-gray-700">{t('tasks.taskTitle')}</label>
@@ -2275,9 +2291,11 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
             </div>
           )}
         </div>
+        </div>
 
         {/* Right Panel */}
-        <aside className="w-[40%] bg-[#F8F8F8] p-0 flex flex-col space-y-4 pt-6">
+        <aside className="w-[40%] bg-[#F8F8F8] p-0 pt-6">
+        <div className="flex flex-col space-y-4" {...lockProps}>
           {/* Status - первый блок */}
           <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 mx-6">
             <div className="text-sm font-medium text-gray-700">{t('tasks.status')}</div>
@@ -2400,7 +2418,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
           })()}
           
           {/* Project - hide for subtasks */}
-          {!isSubtask && (
+          {!isSubtask && !shared && (
           <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 mx-6">
             <div className="text-sm font-medium text-gray-700">{t('tasks.project')}</div>
             <ProjectDropdown
@@ -2446,13 +2464,14 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
           </section>
 
           {/* Recurring Task Block */}
-          {task && (
-            <RecurringTaskBlock 
-              task={task} 
+          {task && !shared && (
+            <RecurringTaskBlock
+              task={task}
               onUpdateRecurrence={onUpdateRecurrence || (() => Promise.resolve())}
             />
           )}
 
+        </div>
         </aside>
       </div>
       )}

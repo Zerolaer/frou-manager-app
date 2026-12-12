@@ -3,7 +3,8 @@ import { supabase } from '@/lib/supabaseClient'
 import ProjectCreateModal from '@/components/ProjectCreateModal'
 import { UnifiedModal, useModalActions } from '@/components/ui/ModalSystem'
 import { ModalInput } from '@/components/ui/ModalForm'
-import { ChevronLeft, Plus } from 'lucide-react'
+import { ChevronLeft, Plus, Users } from 'lucide-react'
+import { fetchSharedProjects, type SharedProject } from '@/features/sharing/api'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 
 import type { Project } from '@/types/shared'
@@ -16,11 +17,13 @@ type Props = {
   onChange: (id: string | null) => void
   collapsed?: boolean
   onToggleCollapse?: () => void
+  /** Projects other people shared with this user ("Shared with me"). */
+  shared?: SharedProject[]
 }
 
 const COLORS = ['#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#06b6d4','#3b82f6','#6366f1','#a855f7','#ec4899','#f43f5e','#64748b']
 
-const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggleCollapse }: Props) => {
+const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggleCollapse, shared = [] }: Props) => {
   const { t } = useSafeTranslation()
   const [items, setItems] = useState<Project[]>([])
   const [showCreate, setShowCreate] = useState(false)
@@ -33,8 +36,10 @@ const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggl
   useEffect(()=>{
     if (!userId) return
     ;(async()=>{
+      // A shared project may be the active one — don't reset it as "unknown".
+      const sharedIds = new Set((await fetchSharedProjects(userId)).map((p) => p.id))
       // try extended select
-      const ext = await supabase.from('tasks_projects').select('id,name,color,position').order('position', { ascending:true }).order('created_at', { ascending:true })
+      const ext = await supabase.from('tasks_projects').select('id,name,color,position').eq('user_id', userId).order('position', { ascending:true }).order('created_at', { ascending:true })
       if (!ext.error){
         setHasColor(true); setHasPosition(true)
         const projectsList = filterVisibleTaskProjects(
@@ -42,20 +47,20 @@ const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggl
           t('projects.uncategorized')
         )
         setItems([{ id: TASK_PROJECT_ALL, name: t('projects.allProjects'), color: null } as Project, ...projectsList])
-        if (activeId && activeId !== TASK_PROJECT_ALL && !projectsList.some((p) => p.id === activeId)) {
+        if (activeId && activeId !== TASK_PROJECT_ALL && !sharedIds.has(activeId) && !projectsList.some((p) => p.id === activeId)) {
           onChange(TASK_PROJECT_ALL)
         }
         return
       }
       // fallback to id,name only
-      const basic = await supabase.from('tasks_projects').select('id,name').order('created_at', { ascending:true })
+      const basic = await supabase.from('tasks_projects').select('id,name').eq('user_id', userId).order('created_at', { ascending:true })
       if (!basic.error) {
         const projectsList = filterVisibleTaskProjects(
           (basic.data || []) as Project[],
           t('projects.uncategorized')
         )
         setItems([{ id: TASK_PROJECT_ALL, name: t('projects.allProjects'), color: null } as Project, ...projectsList])
-        if (activeId && activeId !== TASK_PROJECT_ALL && !projectsList.some((p) => p.id === activeId)) {
+        if (activeId && activeId !== TASK_PROJECT_ALL && !sharedIds.has(activeId) && !projectsList.some((p) => p.id === activeId)) {
           onChange(TASK_PROJECT_ALL)
         }
       }
@@ -319,6 +324,26 @@ const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggl
           </div>
         ))}
       </div>
+
+      {shared.length > 0 && (
+        <div className="space-y-1 mt-4" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+          {!collapsed && <div className="text-xs font-semibold text-gray-500">{t('sharing.sharedWithMe')}</div>}
+          {/* Read-only entries: no context menu, rename, colour, delete or reorder. */}
+          {shared.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onChange(p.id)}
+              title={`${p.name} — ${t(`sharing.roles.${p.role}`)}`}
+              className={`border h-[42px] flex items-center gap-3 text-left px-3 ${activeId===p.id ? 'border-black bg-black text-white' : 'border-gray-200 hover:bg-gray-50'}`}
+              style={{ borderRadius: '12px', width: collapsed ? '42px' : '100%', overflow: 'hidden' }}
+            >
+              <Users size={16} className="shrink-0" style={{ color: activeId===p.id ? '#ffffff' : (p.color || '#94a3b8') }} />
+              {!collapsed && <span className="truncate" style={{ fontSize: '14px' }}>{p.name}</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
       {ctxOpen && ctxProject && (
         <>

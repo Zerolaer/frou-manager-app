@@ -82,6 +82,8 @@ export interface ProjectKanbanBoardProps {
   refreshKey: number
   onOpenTask: (task: TaskItem) => void
   onAddTask: (status: BoardStatus) => void
+  /** Role in someone else's project; omit for your own tasks. The database enforces it. */
+  sharedRole?: 'editor' | 'viewer'
 }
 
 export default function ProjectKanbanBoard({
@@ -91,7 +93,9 @@ export default function ProjectKanbanBoard({
   refreshKey,
   onOpenTask,
   onAddTask,
+  sharedRole,
 }: ProjectKanbanBoardProps) {
+  const readOnly = sharedRole === 'viewer'
   const { t, i18n } = useSafeTranslation()
   const dateLocale = i18n?.language === 'ru' ? ruLocale : enUS
 
@@ -114,17 +118,21 @@ export default function ProjectKanbanBoard({
     const gen = ++fetchGenRef.current
     ;(async () => {
       const today = format(new Date(), 'yyyy-MM-dd')
+      // created_by exists only once the sharing migration is applied, which a shared board implies.
+      const columnsList: string =
+        'id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,recurring_task_id,board_status,board_position,tasks_projects(name)' +
+        (sharedRole ? ',created_by' : '')
       let q = supabase
         .from('tasks_items')
-        .select(
-          'id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,recurring_task_id,board_status,board_position,tasks_projects(name)'
-        )
+        .select(columnsList)
         // Recurring series generate future instances — keep only those already due.
         .or(`recurring_task_id.is.null,date.lte.${today}`)
         .order('date', { ascending: true })
         .order('position', { ascending: true })
         .limit(1000)
       if (activeProject !== TASK_PROJECT_ALL) q = q.eq('project_id', activeProject)
+      // Personal boards must not mix in tasks from projects shared with me.
+      if (!sharedRole) q = q.eq('user_id', userId)
 
       const { data, error } = await q
       if (cancelled || gen !== fetchGenRef.current) return
@@ -160,6 +168,7 @@ export default function ProjectKanbanBoard({
           status: r.status || TASK_STATUSES.OPEN,
           project_name: r.tasks_projects?.name || null,
           recurring_task_id: r.recurring_task_id,
+          created_by: r.created_by ?? null,
           board_status: r.board_status,
           board_position: r.board_position,
         }
@@ -173,7 +182,7 @@ export default function ProjectKanbanBoard({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectedKey stands in for selectedProjectIds
-  }, [userId, activeProject, selectedKey, refreshKey, reloadTick])
+  }, [userId, activeProject, selectedKey, refreshKey, reloadTick, sharedRole])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -240,10 +249,11 @@ export default function ProjectKanbanBoard({
     }))
 
     const results = await Promise.all(
-      updates.map((u) => supabase.from('tasks_items').update(u.patch).eq('id', u.id).eq('user_id', userId))
+      // RLS decides who may write; a refused update comes back as zero rows, not an error.
+      updates.map((u) => supabase.from('tasks_items').update(u.patch).eq('id', u.id).select('id'))
     )
-    const failed = results.find((r) => r.error)
-    if (failed?.error) {
+    const failed = results.find((r) => r.error || !r.data?.length)
+    if (failed) {
       logger.error('Kanban: failed to save move', failed.error)
       setReloadTick((n) => n + 1) // reload the truth from the server
     }
@@ -290,7 +300,7 @@ export default function ProjectKanbanBoard({
 
   return (
     <DndContext
-      sensors={sensors}
+      sensors={readOnly ? [] : sensors}
       collisionDetection={closestCorners}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
@@ -307,7 +317,7 @@ export default function ProjectKanbanBoard({
             loading={loading}
             emptyLabel={t('tasks.kanban.empty')}
             addLabel={t('tasks.kanban.addTask')}
-            onAdd={() => onAddTask(status)}
+            onAdd={readOnly ? undefined : () => onAddTask(status)}
             renderCard={(task) => (
               <SortableKanbanCard
                 key={task.id}
@@ -357,7 +367,8 @@ function KanbanColumn({
   loading: boolean
   emptyLabel: string
   addLabel: string
-  onAdd: () => void
+  /** Absent on a read-only board. */
+  onAdd?: () => void
   renderCard: (task: BoardTask) => React.ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status })
@@ -369,20 +380,22 @@ function KanbanColumn({
           <span>{title}</span>
           <span className="kanban-col__count tabular-nums">{tasks.length}</span>
         </div>
-        <button
-          type="button"
-          className="kanban-col__add"
-          onClick={onAdd}
-          aria-label={`${addLabel}: ${title}`}
-          title={addLabel}
-        >
-          <Plus className="w-4 h-4" />
-        </button>
+        {onAdd && (
+          <button
+            type="button"
+            className="kanban-col__add"
+            onClick={onAdd}
+            aria-label={`${addLabel}: ${title}`}
+            title={addLabel}
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        )}
       </header>
       <SortableContext items={tasks.map((x) => x.id)} strategy={verticalListSortingStrategy}>
         <div ref={setNodeRef} className="kanban-col__body">
           {tasks.map(renderCard)}
-          {!loading && tasks.length === 0 && (
+          {!loading && tasks.length === 0 && onAdd && (
             <button type="button" className="kanban-col__empty" onClick={onAdd}>
               <Plus className="w-3.5 h-3.5" />
               {emptyLabel}

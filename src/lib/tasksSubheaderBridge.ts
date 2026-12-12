@@ -36,3 +36,28 @@ export function subscribeTasksViewMode(listener: () => void): () => void {
     viewModeListeners.delete(listener)
   }
 }
+
+/* ── Access to the active project, so the subheader only offers allowed actions ── */
+
+/** 'all' = no single project; 'owner' = own project; otherwise the role in a shared one. */
+export type TasksProjectAccess = 'all' | 'owner' | 'editor' | 'viewer'
+
+let projectAccess: TasksProjectAccess = 'all'
+const accessListeners = new Set<() => void>()
+
+export function setTasksAccessSnapshot(next: TasksProjectAccess): void {
+  if (projectAccess === next) return
+  projectAccess = next
+  accessListeners.forEach((l) => l())
+}
+
+export function getTasksAccessSnapshot(): TasksProjectAccess {
+  return projectAccess
+}
+
+export function subscribeTasksAccess(listener: () => void): () => void {
+  accessListeners.add(listener)
+  return () => {
+    accessListeners.delete(listener)
+  }
+}

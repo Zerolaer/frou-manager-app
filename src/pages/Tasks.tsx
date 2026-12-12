@@ -23,9 +23,13 @@ import { logger } from '@/lib/monitoring'
 import { Repeat, Plus } from 'lucide-react'
 import {
   registerTasksSubheaderHandler,
+  setTasksAccessSnapshot,
   setTasksViewModeSnapshot,
+  type TasksProjectAccess,
   type TasksViewMode,
 } from '@/lib/tasksSubheaderBridge'
+import { fetchSharedProjects, useSharedProjects } from '@/features/sharing/api'
+import ProjectShareModal from '@/components/tasks/ProjectShareModal'
 import ProjectKanbanBoard, { type BoardStatus } from '@/components/tasks/ProjectKanbanBoard'
 import { formatTagWithTime, hasTagOrTime } from '@/lib/scheduledTime'
 
@@ -190,7 +194,10 @@ export default function Tasks(){
   function handleSubHeaderAction(action: string) {
     switch (action) {
       case 'add-task':
-        setOpenNewTask(true)
+        if (projectAccess !== 'viewer') setOpenNewTask(true)
+        break
+      case 'share':
+        if (projectAccess === 'owner') setShowShare(true)
         break
       case 'view-week':
         setViewModeForActive('week')
@@ -667,7 +674,37 @@ export default function Tasks(){
 
   // projects
   const [projects, setProjects] = React.useState<Project[]>([])
-  const [activeProject, setActiveProject] = React.useState<string|null>(TASK_PROJECT_ALL)
+  // `?project=` is where accepting an invitation lands.
+  const [activeProject, setActiveProject] = React.useState<string|null>(
+    () => new URLSearchParams(window.location.search).get('project') || TASK_PROJECT_ALL
+  )
+  // Someone else's project that was shared with me: kanban only, rights by role.
+  const { shared } = useSharedProjects(uid)
+  const sharedProject = shared.find((p) => p.id === activeProject) || null
+  const projectAccess: TasksProjectAccess =
+    !activeProject || activeProject === TASK_PROJECT_ALL ? 'all' : sharedProject?.role ?? 'owner'
+  const [showShare, setShowShare] = React.useState(false)
+  React.useEffect(() => {
+    setTasksAccessSnapshot(projectAccess)
+  }, [projectAccess])
+  React.useEffect(() => () => setTasksAccessSnapshot('all'), [])
+  React.useEffect(() => setShowShare(false), [activeProject])
+  /** Set while a shared project is open, to notice that its owner revoked the access. */
+  const openSharedIdRef = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    if (sharedProject) {
+      openSharedIdRef.current = sharedProject.id
+      return
+    }
+    if (openSharedIdRef.current && openSharedIdRef.current === activeProject) {
+      setActiveProject(TASK_PROJECT_ALL)
+      setViewTask(null)
+      setTaskStack([])
+      setIsSubtaskOpen(false)
+      setOpenNewTask(false)
+    }
+    openSharedIdRef.current = null
+  }, [sharedProject?.id, activeProject])
   const [selectedProjectIds, setSelectedProjectIds] = React.useState<string[]>([])
   // Board view per project (week calendar or kanban), remembered across visits
   const [viewModes, setViewModes] = React.useState<Record<string, TasksViewMode>>(() => {
@@ -679,7 +716,8 @@ export default function Tasks(){
       return {}
     }
   })
-  const viewMode: TasksViewMode = viewModes[activeProject || TASK_PROJECT_ALL] === 'kanban' ? 'kanban' : 'week'
+  const viewMode: TasksViewMode =
+    sharedProject || viewModes[activeProject || TASK_PROJECT_ALL] === 'kanban' ? 'kanban' : 'week'
   function setViewModeForActive(mode: TasksViewMode) {
     const key = activeProject || TASK_PROJECT_ALL
     setViewModes((prev) => {
@@ -729,7 +767,10 @@ const projectColorById = React.useMemo(() => {
       const ext = await supabase
         .from('tasks_projects')
         .select('id,name,color')
+        .eq('user_id', uid)
         .order('created_at', { ascending: true })
+      // A project shared with me is not in my own list but stays selectable.
+      const sharedIds = new Set((await fetchSharedProjects(uid)).map((p) => p.id))
       if (cancelled) return
       if (!ext.error) {
         const list = filterVisibleTaskProjects(
@@ -741,7 +782,8 @@ const projectColorById = React.useMemo(() => {
         if (
           activeProject &&
           activeProject !== TASK_PROJECT_ALL &&
-          !list.some((p) => p.id === activeProject)
+          !list.some((p) => p.id === activeProject) &&
+          !sharedIds.has(activeProject)
         ) {
           setActiveProject(TASK_PROJECT_ALL)
         } else if (!activeProject) {
@@ -752,6 +794,7 @@ const projectColorById = React.useMemo(() => {
       const basic = await supabase
         .from('tasks_projects')
         .select('id,name')
+        .eq('user_id', uid)
         .order('created_at', { ascending: true })
       if (cancelled) return
       if (!basic.error) {
@@ -764,7 +807,8 @@ const projectColorById = React.useMemo(() => {
         if (
           activeProject &&
           activeProject !== TASK_PROJECT_ALL &&
-          !list.some((p) => p.id === activeProject)
+          !list.some((p) => p.id === activeProject) &&
+          !sharedIds.has(activeProject)
         ) {
           setActiveProject(TASK_PROJECT_ALL)
         } else if (!activeProject) {
@@ -813,6 +857,8 @@ const projectColorById = React.useMemo(() => {
       
       const q = supabase.from('tasks_items')
         .select('id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,recurring_task_id,tasks_projects(name)')
+        // Only my own tasks: RLS also lets me read projects shared with me.
+        .eq('user_id', uid)
         .gte('date', startDate)
         .lte('date', endDate)
         .order('date',     { ascending:true })
@@ -928,6 +974,7 @@ const projectColorById = React.useMemo(() => {
       
       const q = supabase.from('tasks_items')
         .select('id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,recurring_task_id,tasks_projects(name)')
+        .eq('user_id', uid)
         .gte('date', startDate)
         .lte('date', endDate)
         .order('date', { ascending: true })
@@ -2886,6 +2933,25 @@ const projectColorById = React.useMemo(() => {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- dev helpers: attach once per mount
   }, [])
 
+  const sharedRights = (task: TaskItem) =>
+    sharedProject
+      ? {
+          readOnly: sharedProject.role === 'viewer',
+          canDelete: sharedProject.role === 'editor' && task.created_by === uid,
+        }
+      : undefined
+
+  // Shared tasks are saved by the modal itself: no recurring flow, just keep the board fresh.
+  const handleSharedUpdate = (updatedTask: any | null, isSave?: boolean) => {
+    if (!updatedTask) setViewTask(null)
+    else if (updatedTask.parent_task_id) handleSubtaskUpdate(updatedTask, isSave)
+    // Merge: saved rows come back without `created_by`.
+    if (updatedTask) {
+      setViewTask((prev) => (prev && prev.id === updatedTask.id ? { ...prev, ...updatedTask } : prev))
+    }
+    setRefreshTrigger((n) => n + 1)
+  }
+
   // Mobile view
   if (isMobile) {
     return <TasksMobile />
@@ -2897,7 +2963,8 @@ const projectColorById = React.useMemo(() => {
       {/* Left area: projects panel */}
       <ProjectSidebar 
         userId={uid!} 
-        activeId={activeProject} 
+        activeId={activeProject}
+        shared={shared}
         onChange={setActiveProject}
         collapsed={projectsCollapsed}
         onToggleCollapse={() => {
@@ -2913,6 +2980,7 @@ const projectColorById = React.useMemo(() => {
         {viewMode === 'kanban' && uid && activeProject ? (
           <ProjectKanbanBoard
             userId={uid}
+            sharedRole={sharedProject?.role}
             activeProject={activeProject}
             selectedProjectIds={selectedProjectIds}
             refreshKey={refreshTrigger}
@@ -3181,8 +3249,9 @@ const projectColorById = React.useMemo(() => {
       {/* Modal: new project */}
       <TaskAddModal 
         open={openNewTask} 
-        projects={projects} 
-        activeProject={activeProject} 
+        projects={sharedProject ? [sharedProject] : projects}
+        activeProject={activeProject}
+        allowRecurring={!sharedProject}
         onClose={()=>{ newTaskBoardStatusRef.current = null; setOpenNewTask(false) }} 
         dateLabel={taskDate ? format(taskDate, "d MMMM, EEEE") : ""} 
         initialDate={taskDate || new Date()}
@@ -3207,7 +3276,8 @@ const projectColorById = React.useMemo(() => {
             setRefreshTrigger(prev => prev + 1)
           }}
           task={viewTask}
-          onUpdated={handleTaskUpdate}
+          shared={sharedRights(viewTask)}
+          onUpdated={sharedProject ? handleSharedUpdate : handleTaskUpdate}
           onSubtaskDateChange={handleSubtaskUpdate}
           onUpdateRecurrence={updateRecurringTaskSettings}
           position="right"
@@ -3238,7 +3308,8 @@ const projectColorById = React.useMemo(() => {
             setIsSubtaskOpen(false)
           }}
           task={taskStack[taskStack.length - 1]}
-          onUpdated={handleSubtaskUpdate}
+          shared={sharedRights(taskStack[taskStack.length - 1])}
+          onUpdated={sharedProject ? handleSharedUpdate : handleSubtaskUpdate}
           onUpdateBoard={(taskId, todos) => {
             // Direct board update for subtask todos
             console.log('📢 onUpdateBoard called for subtask:', { taskId, todosCount: todos.length })
@@ -3265,7 +3336,11 @@ const projectColorById = React.useMemo(() => {
         />
       )}
 
-      {ctx.open && <TaskContextMenu 
+      {showShare && projectAccess === 'owner' && activeProject && (
+        <ProjectShareModal projectId={activeProject} onClose={() => setShowShare(false)} />
+      )}
+
+      {ctx.open && <TaskContextMenu
         x={ctx.x} 
         y={ctx.y} 
         task={ctx.task}
