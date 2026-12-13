@@ -1641,9 +1641,9 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
           </div>
         </div>
       ) : (
-      <div className="flex h-full">
+      <div className="tm-columns flex h-full">
         {/* Left Column */}
-        <div className="w-[60%] overflow-y-auto p-6">
+        <div className="tm-main w-[60%] overflow-y-auto p-6">
         <div className="space-y-6" {...lockProps}>
           {/* Title */}
           <div className="space-y-2">
@@ -1845,7 +1845,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
               </label>
               
               {/* Переключатель режимов */}
-              <div className="relative rounded-xl h-8 flex p-1" style={{ backgroundColor: '#F8F8F8' }}>
+              <div className="mweb-subtask-mode relative rounded-xl h-8 flex p-1" style={{ backgroundColor: '#F8F8F8' }}>
                 <div 
                   className={`absolute top-1 bottom-1 w-1/2 bg-black rounded-lg transition-transform duration-200 ${
                     subtaskMode === 'subtasks' ? 'translate-x-0' : 'translate-x-full'
@@ -2294,7 +2294,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
         </div>
 
         {/* Right Panel */}
-        <aside className="w-[40%] bg-[#F8F8F8] p-0 pt-6">
+        <aside className="tm-aside w-[40%] bg-[#F8F8F8] p-0 pt-6">
         <div className="flex flex-col space-y-4" {...lockProps}>
           {/* Status - первый блок */}
           <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 mx-6">

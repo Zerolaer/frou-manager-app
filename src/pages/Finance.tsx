@@ -26,6 +26,9 @@ import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 import { exportToJSON, exportToCSV, downloadFile, parseJSONImport } from '@/lib/financeExport'
 import { useFinanceCache } from '@/hooks/useFinanceCache'
 import { useMobileDetection } from '@/hooks/useMobileDetection'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
+import MwebFinance from '@/mweb/MwebFinance'
+import MobileCellEditor from '@/components/mobile/MobileCellEditor'
 import { logger } from '@/lib/monitoring'
 import { convertToEUR, initializeExchangeRates } from '@/utils/currency'
 import { useModalConfirm } from '@/utils/modalConfirm'
@@ -92,6 +95,7 @@ export default function Finance(){
   const { writeCache, readCache } = useFinanceCache()
   const { createSimpleFooter, createDeleteFooter } = useModalActions()
   const { isMobile } = useMobileDetection()
+  const mobileWeb = useMobileWeb()
   const { confirm } = useModalConfirm()
   const now = new Date()
   const currentYear = now.getFullYear()
@@ -136,6 +140,10 @@ export default function Finance(){
 
   const [editorMonth, setEditorMonth] = useState<number>(0)
 
+  // Phone view shows one month; `pickOpen` is the category picker behind "Add".
+  const [mwebMonth, setMwebMonth] = useState(currentMonth)
+  const [pickOpen, setPickOpen] = useState(false)
+
   const [ctxOpen, setCtxOpen] = useState(false)
   const [ctxMouseX, setCtxMouseX] = useState(0)
   const [ctxMouseY, setCtxMouseY] = useState(0)
@@ -166,6 +174,9 @@ export default function Finance(){
   // SubHeader actions handler
   function handleSubHeaderAction(action: string) {
     switch (action) {
+      case 'add-entry':
+        setPickOpen(true)
+        break
       case 'add-category':
         setNewType(FINANCE_TYPES.INCOME)
         setNewParent(null)
@@ -509,8 +520,11 @@ export default function Finance(){
   }
 
   async function pasteCell(){
-    if (!cellCtx || !cellClipboard || !cellClipboard.length || !userId) return
-    const { catId, type, month } = cellCtx
+    if (cellCtx) await pasteInto(cellCtx)
+  }
+
+  async function pasteInto({ catId, type, month }: FinanceCellCtx){
+    if (!cellClipboard || !cellClipboard.length || !userId) return
     const where = { category_id: catId, year, month: month+1 }
     
     try {
@@ -643,15 +657,87 @@ export default function Finance(){
 
   const isCurrentYear = year === currentYear
 
-  // Mobile view
-  if (isMobile) {
+  async function applyCell(monthIndex: number, sum: number, hasEntriesInCell: boolean) {
+    if (!editorCat) return
+    const hasDirectEntries = await resolveCategoryHasDirectEntries(editorCat.id, year, hasEntriesInCell)
+    const updateRaw = (raw: Cat[]) => raw.map(c => c.id === editorCat.id ? { ...c, values: c.values.map((v,i)=> i===monthIndex ? sum : v), hasDirectEntries } : c)
+    if (editorCat.type === 'income') {
+      const next = updateRaw(incomeRaw)
+      setIncomeRaw(next)
+      if (userId) writeCache(userId, year, { income: next.map(toFinanceCacheCat), expense: expenseRaw.map(toFinanceCacheCat) })
+    } else {
+      const next = updateRaw(expenseRaw)
+      setExpenseRaw(next)
+      if (userId) writeCache(userId, year, { income: incomeRaw.map(toFinanceCacheCat), expense: next.map(toFinanceCacheCat) })
+    }
+  }
+
+  async function copyFromPhone(cat: Cat, month: number) {
+    const { data, error } = await supabase
+      .from('finance_entries')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('category_id', cat.id)
+      .eq('year', year)
+      .eq('month', month + 1)
+      .order('position')
+    if (error) { logger.error('Error loading cell entries:', error); return }
+    if (!data?.length) return
+    setCellClipboard(data.map(e => ({
+      id: e.id,
+      amount: e.amount,
+      month: e.month,
+      category_id: e.category_id,
+      note: e.note,
+      included: e.included,
+      currency: (e.currency || 'EUR') as 'EUR' | 'USD' | 'GEL',
+    })))
+  }
+
+  // Paste replaces the month, so a tap asks first.
+  async function pasteFromPhone(cat: Cat, type: 'income' | 'expense', month: number) {
+    const ok = await confirm(t('mweb.finance.pasteConfirm', { name: cat.name }), t('mweb.finance.paste'))
+    if (ok) await pasteInto({ catId: cat.id, type, month })
+  }
+
+  // The native shell keeps its own finance screen.
+  if (isMobile && !mobileWeb) {
     return <FinanceMobile />
   }
 
   // Desktop view — modals stay mounted during loading to avoid orphaned overlay portals
   return (
     <Fragment>
-      {!loading && (
+      {mobileWeb && (
+        <MwebFinance
+          loading={loading}
+          year={year}
+          onYear={setYear}
+          month={mwebMonth}
+          onMonth={setMwebMonth}
+          monthNames={translatedMonths}
+          income={incomeRaw}
+          expense={expenseRaw}
+          collapsed={collapsed}
+          onToggleCollapse={(id) => setCollapsed(prev => ({ ...prev, [id]: !prev[id] }))}
+          totalIncome={totalIncomeByMonth}
+          totalExpense={totalExpenseByMonth}
+          balance={balanceByMonth}
+          fmt={fmtEUR}
+          pickOpen={pickOpen}
+          onPickClose={() => setPickOpen(false)}
+          onBreakdown={openBreakdown}
+          onOpenCell={(cat, type, month) => { setEditorCat({ id: cat.id, name: cat.name, type }); setEditorMonth(month); setEditorOpen(true) }}
+          onAddCategory={(type) => { setNewType(type); setNewParent(null); setShowAdd(true) }}
+          onAddSub={(cat, type) => { setNewType(type); setNewParent({ id: cat.id, name: cat.name }); setShowAdd(true) }}
+          onRename={(cat, type) => { setCtxCat({ id: cat.id, name: cat.name, type }); setRenameValue(cat.name); setRenameOpen(true) }}
+          onDelete={(cat, type) => { setCtxCat({ id: cat.id, name: cat.name, type }); setDeleteOpen(true) }}
+          onCopy={copyFromPhone}
+          canPaste={!!cellClipboard?.length}
+          onPaste={pasteFromPhone}
+        />
+      )}
+      {!mobileWeb && !loading && (
       <div className="finance-page" onContextMenu={(e)=>{ e.preventDefault() }}>
       <div className="finance-grid">
         <div className="finance-cell"><div className="cell-head">{t('finance.category')}</div></div>
@@ -884,7 +970,7 @@ export default function Finance(){
         <div className="text-sm text-gray-600">{t('finance.allRecordsWillBeDeleted')}</div>
       </UnifiedModal>
 
-      {editorOpen && editorCat && (
+      {editorOpen && editorCat && !mobileWeb && (
         <CellEditor
           open={editorOpen}
           onClose={()=>setEditorOpen(false)}
@@ -893,19 +979,21 @@ export default function Finance(){
           categoryName={editorCat.name}
           monthIndex={editorMonth}
           year={year}
-          onApply={async (sum, hasEntriesInCell) => {
-            const hasDirectEntries = await resolveCategoryHasDirectEntries(editorCat.id, year, hasEntriesInCell)
-            const updateRaw = (raw: Cat[]) => raw.map(c => c.id === editorCat.id ? { ...c, values: c.values.map((v,i)=> i===editorMonth ? sum : v), hasDirectEntries } : c)
-            if (editorCat.type === 'income') {
-              const next = updateRaw(incomeRaw)
-              setIncomeRaw(next)
-              if (userId) writeCache(userId, year, { income: next.map(toFinanceCacheCat), expense: expenseRaw.map(toFinanceCacheCat) })
-            } else {
-              const next = updateRaw(expenseRaw)
-              setExpenseRaw(next)
-              if (userId) writeCache(userId, year, { income: incomeRaw.map(toFinanceCacheCat), expense: next.map(toFinanceCacheCat) })
-            }
-          }}
+          onApply={(sum, hasEntriesInCell) => applyCell(editorMonth, sum, hasEntriesInCell)}
+        />
+      )}
+      {editorOpen && editorCat && mobileWeb && (
+        <MobileCellEditor
+          open={editorOpen}
+          onClose={()=>setEditorOpen(false)}
+          userId={userId!}
+          categoryId={editorCat.id}
+          categoryName={editorCat.name}
+          monthIndex={editorMonth}
+          year={year}
+          monthNames={translatedMonths}
+          onMonthChange={(month) => { setEditorMonth(month); setMwebMonth(month) }}
+          onApply={(sum, hasEntriesInCell, month) => applyCell(month, sum, hasEntriesInCell)}
         />
       )}
 
@@ -945,6 +1033,14 @@ export default function Finance(){
         year={year}
         income={incomeRaw}
         expense={expenseRaw}
+        // Phones already had the full-screen assistant with writes; keep that.
+        {...(mobileWeb ? {
+          fullScreen: true,
+          allowWrites: true,
+          activeMonthIndex: mwebMonth,
+          userId: userId ?? undefined,
+          onDataChanged: () => { void reloadFinanceData() },
+        } : {})}
       />
     </Fragment>
   )

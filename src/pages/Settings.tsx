@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 import { useTheme } from '@/lib/theme'
 import { supabase } from '@/lib/supabaseClient'
@@ -111,7 +112,10 @@ export default function Settings() {
       ? initialSection
       : 'profile',
   )
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('frovo_settings_collapsed') === 'true')
+  const [storedCollapsed, setCollapsed] = useState(() => localStorage.getItem('frovo_settings_collapsed') === 'true')
+  // The phone layout shows sections as labelled tabs, so it never collapses.
+  const mobileWeb = useMobileWeb()
+  const collapsed = storedCollapsed && !mobileWeb
 
   const [fullName, setFullName] = useState('')
   const [userEmail, setUserEmail] = useState('')

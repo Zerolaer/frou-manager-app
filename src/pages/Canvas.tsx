@@ -11,6 +11,8 @@ import type { CanvasProjectSummary } from '@/features/canvas/api'
 import type { CanvasBoardState, CanvasProjectRow } from '@/features/canvas/types'
 import { normalizeBoardState } from '@/features/canvas/types'
 import { logger } from '@/lib/monitoring'
+import CanvasBoardsSheet from '@/mweb/CanvasBoardsSheet'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import '@/canvas.css'
 
 const PROJECTS_PANEL_STORAGE_KEY = 'frovo.canvas.projectsPanelOpen'
@@ -32,6 +34,7 @@ function CanvasProjectsShell() {
   const { projectId } = useParams<{ projectId: string }>()
   const { userId, loading: authLoading } = useSupabaseAuth()
   const { confirm } = useModalConfirm()
+  const mobileWeb = useMobileWeb()
 
   const [summaries, setSummaries] = useState<CanvasProjectSummary[]>([])
   const [activeProject, setActiveProject] = useState<CanvasProjectRow | null>(
@@ -232,6 +235,10 @@ function CanvasProjectsShell() {
     const name = renameValue.trim() || t('canvas.newProjectName')
     renamingIdRef.current = null
     setRenamingId(null)
+    await renameProject(id, name)
+  }
+
+  const renameProject = async (id: string, name: string) => {
     try {
       await canvasApi.updateCanvasProjectName(id, name)
       setSummaries((prev) =>
@@ -430,7 +437,18 @@ function CanvasProjectsShell() {
         ) : null}
       </main>
 
-      {projectsDock}
+      {mobileWeb ? (
+        <CanvasBoardsSheet
+          boards={summaries}
+          activeId={projectId}
+          onSelect={(id) => navigate(`/canvas/${id}`)}
+          onCreate={() => void handleCreateProject()}
+          onRename={(id, name) => void renameProject(id, name)}
+          onDelete={(id) => void handleDeleteProject(id)}
+        />
+      ) : (
+        projectsDock
+      )}
     </div>
   )
 }

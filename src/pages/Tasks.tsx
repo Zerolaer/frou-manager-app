@@ -2,7 +2,10 @@
 import React from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import TasksMobile from './mobile/TasksMobile'
-import { addWeeks, subWeeks, startOfWeek, endOfWeek, format } from 'date-fns'
+import { addWeeks, subWeeks, startOfWeek, endOfWeek, format, parseISO } from 'date-fns'
+import { useSearchParams } from 'react-router-dom'
+import MwebTasks from '@/mweb/MwebTasks'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import ProjectSidebar from '@/components/ProjectSidebar'
 import WeekTimeline from '@/components/WeekTimeline'
 import ModernTaskModal from '@/components/ModernTaskModal'
@@ -165,7 +168,13 @@ export default function Tasks(){
   const { t } = useSafeTranslation()
   const { userId: uid, loading: authLoading } = useSupabaseAuth()
   const { isMobile } = useMobileDetection()
-  const [viewTask, setViewTask] = React.useState<TaskItem|null>(null)
+  const mobileWeb = useMobileWeb()
+  const [searchParams, setSearchParams] = useSearchParams()
+  /** Phone browser: the day shown in the day view. */
+  const [selectedDay, setSelectedDay] = React.useState(() => format(new Date(), 'yyyy-MM-dd'))
+  const [loadState, setLoadState] = React.useState<'loading' | 'ready' | 'error'>('loading')
+  const [projectsVersion, setProjectsVersion] = React.useState(0)
+  const [viewTask,setViewTask] = React.useState<TaskItem|null>(null)
   const [taskStack, setTaskStack] = React.useState<TaskItem[]>([]) // Stack of opened tasks
   const [isSubtaskOpen, setIsSubtaskOpen] = React.useState(false) // Flag for subtask modal
   const lastParentUpdateRef = React.useRef<string>('') // Track last parent update to prevent loops
@@ -194,7 +203,11 @@ export default function Tasks(){
   function handleSubHeaderAction(action: string) {
     switch (action) {
       case 'add-task':
-        if (projectAccess !== 'viewer') setOpenNewTask(true)
+        if (projectAccess !== 'viewer') {
+          // A stable date keeps the form from resetting while it is open.
+          if (mobileWeb) setTaskDate(parseISO(selectedDay))
+          setOpenNewTask(true)
+        }
         break
       case 'share':
         if (projectAccess === 'owner') setShowShare(true)
@@ -645,7 +658,15 @@ export default function Tasks(){
     setShowCalendar(false)
   }, [])
 
+  /** Shows a day and the week that contains it. */
+  const selectDay = React.useCallback((dayKey: string) => {
+    setSelectedDay(dayKey)
+    const monday = startOfWeek(parseISO(dayKey), { weekStartsOn: 1 })
+    setStart((prev) => (prev.getTime() === monday.getTime() ? prev : monday))
+  }, [])
+
   const onCalendarDateSelect = React.useCallback((date: Date) => {
+    setSelectedDay(format(date, 'yyyy-MM-dd'))
     setStart(startOfWeek(date, { weekStartsOn: 1 }))
     calendarOpenGuardRef.current = false
     setShowCalendar(false)
@@ -820,7 +841,7 @@ const projectColorById = React.useMemo(() => {
     return () => {
       cancelled = true
     }
-  }, [uid])
+  }, [uid, projectsVersion])
 
   // tasks for the week of active project
   const [tasks, setTasks] = React.useState<Record<string, TaskItem[]>>({})
@@ -878,9 +899,11 @@ const projectColorById = React.useMemo(() => {
       
       if (error) {
         logger.error('❌ Error fetching tasks:', error)
+        setLoadState('error')
         return
       }
-      
+      setLoadState('ready')
+
       let rows: any[] = data || []
       if (activeProject === TASK_PROJECT_ALL && selectedProjectIds.length > 0) {
         const allowed = new Set(selectedProjectIds)
@@ -1521,6 +1544,16 @@ const projectColorById = React.useMemo(() => {
     if (!uid || selectedProjectIds.length === 0) return
     localStorage.setItem(`frovo_selected_projects:${uid}`, JSON.stringify(selectedProjectIds))
   }, [selectedProjectIds, uid])
+
+  // `/tasks?new=1` is the "New task" button on the phone home screen.
+  React.useEffect(() => {
+    if (!mobileWeb || searchParams.get('new') !== '1') return
+    setTaskDate(parseISO(selectedDay))
+    setOpenNewTask(true)
+    const rest = new URLSearchParams(searchParams)
+    rest.delete('new')
+    setSearchParams(rest, { replace: true })
+  }, [mobileWeb, searchParams])
 
   // Listen for project filter changes from Header
   React.useEffect(() => {
@@ -2952,16 +2985,80 @@ const projectColorById = React.useMemo(() => {
     setRefreshTrigger((n) => n + 1)
   }
 
-  // Mobile view
-  if (isMobile) {
+  /** Phone browser: put a task on another day without dragging (same columns `handleDrop` writes). */
+  async function moveTaskToDate(task: TaskItem, fromKey: string, toKey: string) {
+    if (!uid || fromKey === toKey) return
+    const { data: there } = await supabase.from('tasks_items').select('id').eq('user_id', uid).eq('date', toKey)
+    const { data, error } = await supabase
+      .from('tasks_items')
+      .update({ date: toKey, position: there?.length ?? 0 })
+      .eq('id', task.id)
+      .select('id')
+    if (error || !data?.length) logger.error('moveTaskToDate: update failed', error)
+    setRefreshTrigger((n) => n + 1)
+  }
+
+  /** Phone browser: "move up / down" instead of dragging within a day. */
+  async function reorderTask(dayKey: string, index: number, delta: -1 | 1) {
+    const list = [...(tasks[dayKey] || [])]
+    const target = index + delta
+    if (!list[index] || !list[target]) return
+    ;[list[index], list[target]] = [list[target], list[index]]
+    const next = list.map((item, position) => ({ ...item, position }))
+    setTasks((prev) => ({ ...prev, [dayKey]: next }))
+    const results = await Promise.all(
+      next.map((item) => supabase.from('tasks_items').update({ position: item.position }).eq('id', item.id).select('id'))
+    )
+    if (results.some((r) => r.error || !r.data?.length)) setRefreshTrigger((n) => n + 1)
+  }
+
+  // The native shell keeps its previous mobile screen.
+  if (isMobile && !mobileWeb) {
     return <TasksMobile />
   }
 
-  // Desktop view - original week grid layout
   return (
-    <div className={`tasks-page ${projectsCollapsed ? 'is-collapsed' : ''}`}>
+    <div className={mobileWeb ? 'mweb-tasks' : `tasks-page ${projectsCollapsed ? 'is-collapsed' : ''}`}>
+      {mobileWeb && uid && activeProject ? (
+        <MwebTasks
+          userId={uid}
+          projects={projects}
+          shared={shared}
+          sharedProject={sharedProject}
+          access={projectAccess}
+          activeProject={activeProject}
+          onProjectChange={setActiveProject}
+          onProjectsEdited={() => setProjectsVersion((n) => n + 1)}
+          selectedProjectIds={selectedProjectIds}
+          onSelectedProjectsChange={setSelectedProjectIds}
+          viewMode={viewMode}
+          onViewModeChange={setViewModeForActive}
+          weekStart={start}
+          onWeekStartChange={setStart}
+          days={days}
+          selectedDay={selectedDay}
+          onSelectDay={selectDay}
+          tasks={tasks}
+          loadState={loadState}
+          refreshKey={refreshTrigger}
+          onRetry={() => setRefreshTrigger((n) => n + 1)}
+          onOpenTask={setViewTask}
+          onAddTask={(date, boardStatus) => {
+            newTaskBoardStatusRef.current = boardStatus ?? null
+            setTaskDate(date)
+            setOpenNewTask(true)
+          }}
+          onToggle={toggleTaskStatus}
+          onDuplicate={duplicateTask}
+          onDelete={deleteTask}
+          onMoveToDate={moveTaskToDate}
+          onReorder={reorderTask}
+        />
+      ) : null}
+      {mobileWeb ? null : (
+      <>
       {/* Left area: projects panel */}
-      <ProjectSidebar 
+      <ProjectSidebar
         userId={uid!} 
         activeId={activeProject}
         shared={shared}
@@ -3245,6 +3342,8 @@ const projectColorById = React.useMemo(() => {
           </div>
         )}
       </section>
+      </>
+      )}
 
       {/* Modal: new project */}
       <TaskAddModal 

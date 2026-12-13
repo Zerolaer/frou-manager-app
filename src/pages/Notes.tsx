@@ -2,6 +2,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSafeTranslation } from '@/utils/safeTranslation';
 import NoteCard from '@/components/notes/NoteCard';
+import { useMobileWeb } from '@/mweb/useMobileWeb';
 import NoteEditorModal from '@/components/notes/NoteEditorModal';
 import FolderSidebar from '@/components/FolderSidebar';
 import NotesFilterModal, { type NotesFilters } from '@/components/NotesFilterModal';
@@ -24,6 +25,7 @@ type Folder = {
 
 function NotesPageContent() {
   const { t } = useSafeTranslation();
+  const mobileWeb = useMobileWeb();
   const { userId } = useSupabaseAuth();
   const { confirm } = useModalConfirm();
   const [notes, setNotes] = useState<Note[]>([]);
@@ -299,7 +301,7 @@ function NotesPageContent() {
           </div>
         ) : notes.length === 0 ? (
           <div className="p-4 text-gray-500">{t('notes.emptyStateDescription')}</div>
-        ) : notes.length > 50 ? (
+        ) : notes.length > 50 && !mobileWeb ? (
           <VirtualizedGrid
             items={applyNotesFilters(notes)}
             columns={gridColumns}

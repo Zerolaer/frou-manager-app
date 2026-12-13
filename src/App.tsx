@@ -9,6 +9,10 @@ import MobileRouteRedirect from './components/mobile/MobileRouteRedirect'
 import BottomNav from './components/mobile/BottomNav'
 import { isAuthPath } from './constants/authPaths'
 import { ModalConfirmProvider } from './utils/modalConfirm'
+import MwebNav from './mweb/MwebNav'
+import { useMobileWeb, useMwebRoot } from './mweb/useMobileWeb'
+import './mweb/strings'
+import './mweb/mweb.css'
 
 // Supabase configuration is now hardcoded in supabaseClient.ts
 
@@ -198,7 +202,11 @@ export default function App(){
     applyModeClass()
   }, [applyModeClass, location.pathname])
 
+  const mobileWeb = useMobileWeb()
+  useMwebRoot(mobileWeb)
+
   const showMobileBottomNav =
+    !mobileWeb &&
     isMobile &&
     (location.pathname === '/finance' ||
       location.pathname === '/tasks' ||
@@ -214,6 +222,7 @@ export default function App(){
         {!isMobile && <Header />}
         <AppContentFrame
           isMobile={isMobile}
+          mobileWeb={mobileWeb}
           currentYear={currentYear}
           selectedWeek={selectedWeek}
           tasksProjectsData={tasksProjectsData}
@@ -237,6 +246,7 @@ export default function App(){
           </Suspense>
         </AppContentFrame>
         {showMobileBottomNav && <BottomNav />}
+        {mobileWeb && <MwebNav />}
       </div>
         <KeyboardShortcuts />
         <OfflineSupport />

@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { supabase } from '@/lib/supabaseClient'
 import { UnifiedModal, useModalActions } from '@/components/ui/ModalSystem'
 import { ModalInput } from '@/components/ui/ModalForm'
-import { ChevronLeft, Plus } from 'lucide-react'
+import { ChevronLeft, FolderPlus, MoreHorizontal, Plus } from 'lucide-react'
+import ActionSheet from '@/mweb/ActionSheet'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 
 type Folder = {
   id: string
@@ -54,7 +56,12 @@ export default function FolderSidebar({ userId, activeId, onChange, collapsed = 
   function onDragStart(id:string){ dragId.current = id }
   async function onDropOver(id:string){
     const from = dragId.current; dragId.current = null
-    if (!from || from===id) return
+    if (from) await moveFolder(from, id)
+  }
+
+  // Shared by drag and drop and by the phone's "move" actions.
+  async function moveFolder(from:string, id:string){
+    if (from===id) return
     if (!hasPosition){
       // client-only reorder if DB not supported
       const list = [...items]
@@ -183,9 +190,72 @@ export default function FolderSidebar({ userId, activeId, onChange, collapsed = 
     setCreateColor('#3b82f6')
   }
 
+  // Phone: a row of folder chips; the active folder gets a button for its actions.
+  const touch = useMobileWeb()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const activeFolder = items.find(p => p.id === activeId && p.id !== 'ALL')
+  const activeIndex = activeFolder ? items.indexOf(activeFolder) : -1
+
   return (
-    <aside className="notes-folders rounded-3xl bg-white" style={{ width: collapsed ? 72 : 280, border: '1px solid #E9F2F6', transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-      <div className="flex items-center mb-3" style={{ 
+    <aside className="notes-folders rounded-3xl bg-white" style={touch ? undefined : { width: collapsed ? 72 : 280, border: '1px solid #E9F2F6', transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+      {touch && (
+        <nav className="mweb-folders" aria-label={t('mweb.notes.folders')}>
+          <div className="mweb-folders__strip">
+            {items.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={activeId === p.id}
+                className={`mweb-folders__chip ${activeId === p.id ? 'is-active' : ''}`}
+                onClick={() => onChange(p.id)}
+              >
+                {p.id !== 'ALL' && <span className="mweb-dot" style={{ background: p.color || '#94a3b8' }} />}
+                <span>{p.name}</span>
+              </button>
+            ))}
+          </div>
+          {activeFolder && (
+            <button
+              type="button"
+              className="mweb-icon-btn"
+              aria-label={t('mweb.notes.folderActions', { name: activeFolder.name })}
+              onClick={() => { setCtxFolder(activeFolder); setSheetOpen(true) }}
+            >
+              <MoreHorizontal aria-hidden />
+            </button>
+          )}
+          <button type="button" className="mweb-icon-btn" aria-label={t('notes.addFolder')} onClick={() => setShowCreate(true)}>
+            <FolderPlus aria-hidden />
+          </button>
+          <ActionSheet
+            open={sheetOpen && !!ctxFolder}
+            title={ctxFolder?.name}
+            onClose={() => setSheetOpen(false)}
+            actions={[
+              { id: 'rename', label: t('projects.rename'), onSelect: () => { setRenameValue(ctxFolder!.name); setRenameOpen(true) } },
+              // Index 0 is the "All" pseudo-folder, which stays first.
+              ...(activeIndex > 1 ? [{ id: 'left', label: t('mweb.moveUp'), onSelect: () => void moveFolder(ctxFolder!.id, items[activeIndex - 1].id) }] : []),
+              ...(activeIndex > 0 && activeIndex < items.length - 1 ? [{ id: 'right', label: t('mweb.moveDown'), onSelect: () => void moveFolder(ctxFolder!.id, items[activeIndex + 1].id) }] : []),
+              { id: 'delete', label: t('actions.delete'), destructive: true, onSelect: () => setDelOpen(true) },
+            ]}
+          >
+            <div className="mweb-swatches" role="group" aria-label={t('notes.color')}>
+              {COLORS.map(c => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={c}
+                  aria-pressed={ctxFolder?.color === c}
+                  style={{ background: c }}
+                  onClick={() => { void changeColor(c); setSheetOpen(false) }}
+                />
+              ))}
+            </div>
+          </ActionSheet>
+        </nav>
+      )}
+      {!touch && (<>
+      <div className="flex items-center mb-3" style={{
         position: 'relative',
         height: '34px'
       }}>
@@ -376,6 +446,7 @@ export default function FolderSidebar({ userId, activeId, onChange, collapsed = 
           </div>
         </>
       )}
+      </>)}
 
       {/* Create Folder Modal */}
       <UnifiedModal

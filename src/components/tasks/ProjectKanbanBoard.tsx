@@ -23,7 +23,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Plus, Repeat } from 'lucide-react'
+import { MoreHorizontal, Plus, Repeat } from 'lucide-react'
+import ActionSheet, { type SheetAction } from '@/mweb/ActionSheet'
 import { supabase } from '@/lib/supabaseClient'
 import { logger } from '@/lib/monitoring'
 import { TASK_PROJECT_ALL, TASK_STATUSES } from '@/lib/constants'
@@ -84,6 +85,8 @@ export interface ProjectKanbanBoardProps {
   onAddTask: (status: BoardStatus) => void
   /** Role in someone else's project; omit for your own tasks. The database enforces it. */
   sharedRole?: 'editor' | 'viewer'
+  /** Phone layout: one column at a time, moves by buttons instead of drag-and-drop. */
+  touch?: boolean
 }
 
 export default function ProjectKanbanBoard({
@@ -94,8 +97,11 @@ export default function ProjectKanbanBoard({
   onOpenTask,
   onAddTask,
   sharedRole,
+  touch = false,
 }: ProjectKanbanBoardProps) {
   const readOnly = sharedRole === 'viewer'
+  const [tab, setTab] = React.useState<BoardStatus>('todo')
+  const [menuTask, setMenuTask] = React.useState<string | null>(null)
   const { t, i18n } = useSafeTranslation()
   const dateLocale = i18n?.language === 'ru' ? ruLocale : enUS
 
@@ -286,6 +292,38 @@ export default function ProjectKanbanBoard({
     setReloadTick((n) => n + 1)
   }
 
+  /** Button equivalent of a drag: same column lists, same `persist`. */
+  const moveTask = (id: string, to: BoardStatus, index?: number) => {
+    const current = columnsRef.current
+    const from = findColumn(current, id)
+    const task = from ? current[from].find((x) => x.id === id) : undefined
+    if (!from || !task) return
+    const rest = current[from].filter((x) => x.id !== id)
+    const list = from === to ? rest : [...current[to]]
+    list.splice(index ?? list.length, 0, task)
+    setColumns((prev) => ({ ...prev, [from]: rest, [to]: list }))
+    void persist(to, list, id, from !== to)
+  }
+
+  const menuColumn = menuTask ? findColumn(columns, menuTask) : null
+  const menuIndex = menuColumn ? columns[menuColumn].findIndex((x) => x.id === menuTask) : -1
+  const menuActions: SheetAction[] =
+    menuTask && menuColumn
+      ? [
+          ...BOARD_STATUSES.filter((s) => s !== menuColumn).map((s) => ({
+            id: s,
+            label: `${t('mweb.tasks.moveToColumn')}: ${t(`tasks.kanban.columns.${s}`)}`,
+            onSelect: () => moveTask(menuTask, s),
+          })),
+          ...(menuIndex > 0
+            ? [{ id: 'up', label: t('mweb.moveUp'), onSelect: () => moveTask(menuTask, menuColumn, menuIndex - 1) }]
+            : []),
+          ...(menuIndex < columns[menuColumn].length - 1
+            ? [{ id: 'down', label: t('mweb.moveDown'), onSelect: () => moveTask(menuTask, menuColumn, menuIndex + 1) }]
+            : []),
+        ]
+      : []
+
   if (schemaMissing) {
     return (
       <div className="kanban-board kanban-board--notice">
@@ -294,6 +332,67 @@ export default function ProjectKanbanBoard({
           <div className="kanban-notice__text">{t('tasks.kanban.migrationText')}</div>
           <code className="kanban-notice__code">supabase/migrations/20261202120000_task_board_status.sql</code>
         </div>
+      </div>
+    )
+  }
+
+  if (touch) {
+    const addHere = readOnly ? undefined : () => onAddTask(tab)
+    return (
+      <div className="mweb-board" aria-busy={loading}>
+        <div className="mweb-tabs" role="tablist">
+          {BOARD_STATUSES.map((status) => (
+            <button
+              key={status}
+              type="button"
+              role="tab"
+              aria-selected={tab === status}
+              className={tab === status ? 'is-active' : ''}
+              onClick={() => setTab(status)}
+            >
+              <span>{t(`tasks.kanban.columns.${status}`)}</span>
+              <span className="mweb-tabs__count">{columns[status].length}</span>
+            </button>
+          ))}
+        </div>
+        {loading ? <p className="mweb-state">{t('mweb.loading')}</p> : null}
+        <ul className="mweb-list">
+          {columns[tab].map((task) => (
+            <li key={task.id} className="mweb-board__item">
+              <button type="button" className="mweb-board__open" onClick={() => onOpenTask(task)}>
+                <KanbanCardView
+                  task={task}
+                  dateLocale={dateLocale}
+                  noProjectLabel={t('tasks.noProject')}
+                  progressLabel={t('tasks.progress')}
+                />
+              </button>
+              {!readOnly ? (
+                <button
+                  type="button"
+                  className="mweb-icon-btn"
+                  aria-label={t('mweb.tasks.taskActions', { title: task.title })}
+                  onClick={() => setMenuTask(task.id)}
+                >
+                  <MoreHorizontal aria-hidden />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {!loading && columns[tab].length === 0 ? <p className="mweb-state">{t('tasks.kanban.empty')}</p> : null}
+        {addHere ? (
+          <button type="button" className="mweb-secondary mweb-secondary--block" onClick={addHere}>
+            <Plus aria-hidden />
+            {t('mweb.tasks.addHere')}
+          </button>
+        ) : null}
+        <ActionSheet
+          open={!!menuTask && menuActions.length > 0}
+          title={menuColumn ? columns[menuColumn][menuIndex]?.title : undefined}
+          actions={menuActions}
+          onClose={() => setMenuTask(null)}
+        />
       </div>
     )
   }

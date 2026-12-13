@@ -141,7 +141,7 @@ export default function ProjectShareModal({ projectId, onClose }: { projectId: s
             <p className="text-sm text-gray-500">{t('sharing.noMembers')}</p>
           )}
           {members.map((m) => (
-            <div key={m.user_id} className="flex items-center gap-2">
+            <div key={m.user_id} className="mweb-member flex items-center gap-2">
               <span className="text-sm truncate flex-1" title={m.email}>{m.email}</span>
               <ModalSelect
                 className="!w-40"
@@ -158,7 +158,7 @@ export default function ProjectShareModal({ projectId, onClose }: { projectId: s
             </div>
           ))}
           {invites.map((i) => (
-            <div key={i.id} className="flex items-center gap-2">
+            <div key={i.id} className="mweb-member flex items-center gap-2">
               <span className="text-sm truncate flex-1 text-gray-500" title={i.email}>{i.email}</span>
               <span className="text-xs text-gray-500">
                 {t(`sharing.roles.${i.role}`)} · {t('sharing.pending')}

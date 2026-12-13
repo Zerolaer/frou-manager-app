@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import PageSubHeader, { type PageSubHeaderProps } from './PageSubHeader'
+import MwebHeader from '@/mweb/MwebHeader'
 import { HABITS_FEATURE_ENABLED } from '@/lib/featureFlags'
 
 const SUBHEADER_ROUTES = new Set([
@@ -16,17 +17,35 @@ const SUBHEADER_ROUTES = new Set([
 interface AppContentFrameProps extends PageSubHeaderProps {
   children: ReactNode
   isMobile: boolean
+  /** Phone browser (not the native shell): new header above the page. */
+  mobileWeb?: boolean
 }
 
-/** Desktop: white shell + inset gray rounded content well. Mobile: unchanged full-bleed main. */
+/** Desktop: white shell + inset gray rounded content well. Native mobile: full-bleed main. */
 export default function AppContentFrame({
   children,
   isMobile,
+  mobileWeb,
   ...subHeaderProps
 }: AppContentFrameProps) {
   const { pathname } = useLocation()
   const hasSubheader = SUBHEADER_ROUTES.has(pathname)
   const isHomeRoute = pathname === '/'
+
+  if (mobileWeb) {
+    return (
+      <>
+        <MwebHeader
+          selectedWeek={subHeaderProps.selectedWeek ?? new Date()}
+          onWeekChange={(week) => subHeaderProps.onWeekChange?.(week)}
+          onAction={(action) => subHeaderProps.onAction?.(action)}
+        />
+        <main id="main-content" className="mweb-main" role="main">
+          {children}
+        </main>
+      </>
+    )
+  }
 
   if (isMobile) {
     return (

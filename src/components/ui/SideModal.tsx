@@ -168,7 +168,7 @@ const SideModal = ({
       
       {/* Side panel */}
       <div 
-        className={`absolute top-0 bottom-0 flex items-center ${
+        className={`side-modal-track absolute top-0 bottom-0 flex items-center ${
           isLeft ? 'left-0 justify-start pl-4' : 'right-0 justify-end pr-4'
         }`}
         style={{ pointerEvents: 'auto' }} // Always capture clicks on the panel itself
@@ -178,7 +178,7 @@ const SideModal = ({
           ref={panelRef}
           data-modal-content
           style={splitView && splitViewWidth ? { width: splitViewWidth } : undefined}
-          className={`${splitView && fullWidth ? 'w-[calc(95vw-48px)] h-[calc(100vh-32px)] my-4 rounded-2xl' : splitView && splitViewWidth ? `h-[calc(100vh-32px)] my-4 rounded-2xl` : splitView ? 'w-[calc(50vw-24px)] h-[calc(100vh-32px)] my-4 rounded-2xl' : 'w-[calc(50vw-24px)] h-[calc(100vh-32px)] my-4 rounded-2xl'} bg-white shadow-2xl ring-1 ring-black/10 border border-gray-200 flex flex-col overflow-hidden transition-all duration-300 ease-out ${
+          className={`side-modal-panel ${splitView && fullWidth ?'w-[calc(95vw-48px)] h-[calc(100vh-32px)] my-4 rounded-2xl' : splitView && splitViewWidth ? `h-[calc(100vh-32px)] my-4 rounded-2xl` : splitView ? 'w-[calc(50vw-24px)] h-[calc(100vh-32px)] my-4 rounded-2xl' : 'w-[calc(50vw-24px)] h-[calc(100vh-32px)] my-4 rounded-2xl'} bg-white shadow-2xl ring-1 ring-black/10 border border-gray-200 flex flex-col overflow-hidden transition-all duration-300 ease-out ${
             !isAnimating 
               ? 'opacity-100 translate-x-0' 
               : isLeft

@@ -1,7 +1,9 @@
 /* src/components/notes/NoteCard.tsx */
 import React, { useCallback, useMemo, useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Pin, Copy, Trash2 } from 'lucide-react';
+import { Pin, Copy, Trash2, MoreHorizontal } from 'lucide-react';
+import ActionSheet from '@/mweb/ActionSheet';
+import { useMobileWeb } from '@/mweb/useMobileWeb';
 import type { Note } from '@/features/notes/types';
 import { sanitizeRichTextHtml } from '@/lib/dataValidation';
 import { useModalConfirm } from '@/utils/modalConfirm';
@@ -25,7 +27,9 @@ type Props = {
 const NoteCard = ({ note, folder, onEdit, onTogglePin, onDuplicate, onDelete }: Props) => {
   const { confirm } = useModalConfirm()
   const { t } = useSafeTranslation()
-  
+  const touch = useMobileWeb()
+  const [sheetOpen, setSheetOpen] = useState(false)
+
   // Strip HTML tags for preview
   const preview = useMemo(() => {
     const content = note.content ?? '';
@@ -168,8 +172,47 @@ const NoteCard = ({ note, folder, onEdit, onTogglePin, onDuplicate, onDelete }: 
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
+      {/* Phones have no hover: a visible button opens a sheet with the same actions. */}
+      {touch && (
+        <>
+          <button
+            type="button"
+            className="mweb-icon-btn mweb-note__menu"
+            aria-label={t('mweb.notes.noteActions')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setSheetOpen(true)
+            }}
+          >
+            <MoreHorizontal aria-hidden />
+          </button>
+          <ActionSheet
+            open={sheetOpen}
+            title={note.title || t('notes.untitled')}
+            onClose={() => setSheetOpen(false)}
+            actions={[
+              { id: 'pin', label: note.pinned ? t('notes.unpin') : t('notes.pin'), icon: <Pin />, onSelect: () => onTogglePin(note) },
+              ...(onDuplicate ? [{ id: 'copy', label: t('notes.duplicate'), icon: <Copy />, onSelect: () => onDuplicate(note) }] : []),
+              ...(onDelete
+                ? [{
+                    id: 'delete',
+                    label: t('actions.delete'),
+                    icon: <Trash2 />,
+                    destructive: true,
+                    onSelect: () => {
+                      void confirm(t('notes.confirmDeleteNote'), t('notes.deleteNoteTitle')).then((ok) => {
+                        if (ok) onDelete(note)
+                      })
+                    },
+                  }]
+                : []),
+            ]}
+          />
+        </>
+      )}
       {/* Three dots button - SIMPLE TEXT VERSION */}
-      <button
+      {!touch && <button
+        className="note-card-menu"
         style={{
           position: 'absolute',
           top: '8px',
@@ -209,7 +252,7 @@ const NoteCard = ({ note, folder, onEdit, onTogglePin, onDuplicate, onDelete }: 
         }}
       >
         ⋮
-      </button>
+      </button>}
 
       <div className="space-y-2">
 

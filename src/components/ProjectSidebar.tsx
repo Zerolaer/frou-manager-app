@@ -3,7 +3,8 @@ import { supabase } from '@/lib/supabaseClient'
 import ProjectCreateModal from '@/components/ProjectCreateModal'
 import { UnifiedModal, useModalActions } from '@/components/ui/ModalSystem'
 import { ModalInput } from '@/components/ui/ModalForm'
-import { ChevronLeft, Plus, Users } from 'lucide-react'
+import { ChevronLeft, MoreHorizontal, Plus, Users } from 'lucide-react'
+import ActionSheet from '@/mweb/ActionSheet'
 import { fetchSharedProjects, type SharedProject } from '@/features/sharing/api'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 
@@ -19,18 +20,21 @@ type Props = {
   onToggleCollapse?: () => void
   /** Projects other people shared with this user ("Shared with me"). */
   shared?: SharedProject[]
+  /** Phone layout: visible buttons instead of right-click and drag-and-drop. */
+  touch?: boolean
 }
 
 const COLORS = ['#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#06b6d4','#3b82f6','#6366f1','#a855f7','#ec4899','#f43f5e','#64748b']
 
-const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggleCollapse, shared = [] }: Props) => {
+const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggleCollapse, shared = [], touch = false }: Props) => {
   const { t } = useSafeTranslation()
+  const [touchMenu, setTouchMenu] = useState(false)
   const [items, setItems] = useState<Project[]>([])
   const [showCreate, setShowCreate] = useState(false)
   const [hasColor, setHasColor] = useState(false)
   const [hasPosition, setHasPosition] = useState(false)
   const [hoveredProject, setHoveredProject] = useState<string | null>(null)
-  const { createSimpleFooter, createDangerFooter } = useModalActions()
+  const { createSimpleFooter, createDeleteFooter } = useModalActions()
 
   // load with feature detection
   useEffect(()=>{
@@ -181,6 +185,106 @@ const ProjectSidebar = ({ userId, activeId, onChange, collapsed = false, onToggl
   function createOk(p:{id:string, name:string, color?:string}){
     setItems(prev=> [...prev, { id:p.id, name:p.name, color:p.color }])
     onChange(p.id)
+  }
+
+  if (touch) {
+    const own = items.filter((p) => p.id !== TASK_PROJECT_ALL)
+    const index = ctxProject ? own.findIndex((p) => p.id === ctxProject.id) : -1
+    const move = (neighbour: Project) => {
+      if (!ctxProject) return
+      dragId.current = ctxProject.id
+      void onDropOver(neighbour.id)
+    }
+    return (
+      <div className="mweb-projects">
+        <button type="button" className="mweb-primary mweb-primary--block" onClick={() => setShowCreate(true)}>
+          <Plus aria-hidden />
+          {t('projects.addProject')}
+        </button>
+        <ul className="mweb-list">
+          {own.map((p) => (
+            <li key={p.id} className="mweb-row">
+              <button type="button" className="mweb-row__main" onClick={() => onChange(p.id)}>
+                <span className="mweb-dot" style={{ background: p.color || '#94a3b8' }} />
+                <span className="mweb-row__title">{p.name}</span>
+              </button>
+              <button
+                type="button"
+                className="mweb-icon-btn"
+                aria-label={`${t('mweb.actions')}: ${p.name}`}
+                onClick={() => {
+                  setCtxProject(p)
+                  setTouchMenu(true)
+                }}
+              >
+                <MoreHorizontal aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <ActionSheet
+          open={touchMenu && !!ctxProject}
+          title={ctxProject?.name}
+          onClose={() => setTouchMenu(false)}
+          actions={[
+            {
+              id: 'rename',
+              label: t('projects.rename'),
+              onSelect: () => {
+                setRenameValue(ctxProject?.name ?? '')
+                setRenameOpen(true)
+              },
+            },
+            ...(index > 0 ? [{ id: 'up', label: t('mweb.moveUp'), onSelect: () => move(own[index - 1]) }] : []),
+            ...(index >= 0 && index < own.length - 1
+              ? [{ id: 'down', label: t('mweb.moveDown'), onSelect: () => move(own[index + 1]) }]
+              : []),
+            { id: 'delete', label: t('actions.delete'), destructive: true, onSelect: () => setDelOpen(true) },
+          ]}
+        >
+          <div className="mweb-swatches" role="group" aria-label={t('projects.color')}>
+            {COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={c}
+                aria-pressed={ctxProject?.color === c}
+                style={{ background: c }}
+                onClick={() => {
+                  void changeColor(c)
+                  setTouchMenu(false)
+                }}
+              />
+            ))}
+          </div>
+        </ActionSheet>
+
+        <ProjectCreateModal open={showCreate} onClose={() => setShowCreate(false)} userId={userId} onCreated={createOk} />
+        <UnifiedModal
+          open={renameOpen}
+          onClose={() => setRenameOpen(false)}
+          title={t('projects.renameProject')}
+          footer={createSimpleFooter(
+            { label: t('actions.save'), onClick: renameOk, disabled: !renameValue.trim() },
+            { label: t('actions.cancel'), onClick: () => setRenameOpen(false) }
+          )}
+        >
+          <ModalInput value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
+        </UnifiedModal>
+        <UnifiedModal
+          open={delOpen}
+          onClose={() => setDelOpen(false)}
+          title={t('projects.deleteProject')}
+          footer={createDeleteFooter(
+            { label: t('actions.delete'), onClick: deleteOk },
+            { label: t('actions.cancel'), onClick: () => setDelOpen(false) }
+          )}
+        >
+          <div className="text-sm text-gray-600">{t('projects.deleteWarning')}</div>
+        </UnifiedModal>
+      </div>
+    )
   }
 
   return (

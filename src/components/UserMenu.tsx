@@ -15,6 +15,7 @@ import { useSafeTranslation } from '@/utils/safeTranslation'
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 import { HABITS_FEATURE_ENABLED } from '@/lib/featureFlags'
 import { cn } from '@/lib/utils'
+import { signOutAndClear } from '@/lib/signOutAndClear'
 
 type NavItem = {
   id: string
@@ -66,17 +67,7 @@ export default function UserMenu() {
   const handleSignOut = async () => {
     setOpen(false)
     try {
-      await signOut().catch(() => undefined)
-      const drop = (storage: Storage) => {
-        const keys: string[] = []
-        for (let i = 0; i < storage.length; i++) {
-          const key = storage.key(i)
-          if (key && (key.startsWith('frovo_') || key.startsWith('sb-'))) keys.push(key)
-        }
-        keys.forEach((key) => storage.removeItem(key))
-      }
-      drop(localStorage)
-      drop(sessionStorage)
+      await signOutAndClear(signOut)
       navigate('/login', { replace: true })
     } catch {
       navigate('/login', { replace: true })

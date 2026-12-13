@@ -6,6 +6,10 @@ import React, {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
+import CanvasTouchBar from '@/mweb/CanvasTouchBar'
+import { useCanvasPinch } from '@/mweb/useCanvasPinch'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import {
   Focus,
   GripHorizontal,
@@ -411,6 +415,18 @@ export function CanvasBoard({
   const [nodes, setNodes] = useState<CanvasNode[]>(initialBoard.nodes)
   const [edges, setEdges] = useState<CanvasEdge[]>(initialBoard.edges)
   const [viewport, setViewport] = useState<Viewport>(initialBoard.viewport)
+
+  // Phone browser: pan and zoom by finger, buttons instead of hover and keyboard.
+  const touch = useMobileWeb()
+  const [selectMode, setSelectMode] = useState(false)
+  const [connectFrom, setConnectFrom] = useState<string | null>(null)
+  const bgTapRef = useRef<{ x: number; y: number; pointerId: number } | null>(null)
+  // The viewport is saved with the board; a phone must not move the desktop view.
+  const openedViewportRef = useRef(initialBoard.viewport)
+  const viewportToSave = useCallback(
+    (v: Viewport) => (touch ? openedViewportRef.current : v),
+    [touch]
+  )
   const [sections, setSections] = useState<CanvasSection[]>(
     initialBoard.sections ?? []
   )
@@ -527,10 +543,10 @@ export function CanvasBoard({
         return taskId ? { ...rest, taskId } : rest
       }),
       edges: edgesRef.current,
-      viewport: viewportStateRef.current,
+      viewport: viewportToSave(viewportStateRef.current),
       sections: sectionsRef.current,
     }),
-    []
+    [viewportToSave]
   )
 
   const applyTaskLink = useCallback(
@@ -654,8 +670,8 @@ export function CanvasBoard({
   }, [postDragLeaveWatch, selectedIds])
 
   const persist = useCallback(() => {
-    onPersist(projectId, { nodes, edges, viewport, sections })
-  }, [projectId, nodes, edges, viewport, sections, onPersist])
+    onPersist(projectId, { nodes, edges, viewport: viewportToSave(viewport), sections })
+  }, [projectId, nodes, edges, viewport, sections, onPersist, viewportToSave])
 
   const applyGeneratedBoard = useCallback(
     (board: CanvasBoardState) => {
@@ -765,7 +781,7 @@ export function CanvasBoard({
           onPersist(projectId, {
             nodes: next,
             edges,
-            viewport,
+            viewport: viewportToSave(viewport),
             sections,
           })
         })
@@ -776,7 +792,7 @@ export function CanvasBoard({
       setPostDragLeaveWatch(false)
       ;(document.activeElement as HTMLElement | null)?.blur()
     },
-    [pushHistory, projectId, edges, viewport, sections, onPersist]
+    [pushHistory, projectId, edges, viewport, sections, onPersist, viewportToSave]
   )
 
   /** После загрузки доски подогнать высоты карточек под текст (без скролла внутри) */
@@ -978,6 +994,12 @@ export function CanvasBoard({
     const onUp = (e: PointerEvent) => {
       const d = edgeDraftRef.current
       if (!d || e.pointerId !== d.pointerId) return
+      // A system gesture on a phone must not drop a new card.
+      if (touch && e.type === 'pointercancel') {
+        setEdgeDraft(null)
+        setDraftPoint(null)
+        return
+      }
       const vpEl = viewportRef.current
       const els = document.elementsFromPoint(e.clientX, e.clientY)
       const portEl = els.find(
@@ -1137,7 +1159,7 @@ export function CanvasBoard({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
     }
-  }, [edgeDraft, focusNewCardTitle, pushHistory, tryCommitEdge])
+  }, [edgeDraft, focusNewCardTitle, pushHistory, tryCommitEdge, touch])
 
   const startPortDrag = useCallback(
     (e: React.PointerEvent, node: CanvasNode, side: PortSide) => {
@@ -1368,6 +1390,14 @@ export function CanvasBoard({
       const el = e.target as HTMLElement
       if (el.closest('.canvas-node-wrap')) return
       if (el.closest('.canvas-section-name-bubble')) return
+      if (touch && !selectMode) {
+        // Drag moves the board; a tap that stays put clears the selection (see pointer up).
+        if (el.closest('[data-canvas-edge-id]')) return
+        bgTapRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId }
+        viewportRef.current?.setPointerCapture(e.pointerId)
+        startPan(e.clientX, e.clientY, viewport.tx, viewport.ty)
+        return
+      }
       setSelectedIds([])
       setSelectedEdgeId(null)
       setPostDragLeaveWatch(false)
@@ -1379,7 +1409,7 @@ export function CanvasBoard({
         pointerId: e.pointerId,
       }
     },
-    [spaceDown, startPan, viewport.tx, viewport.ty]
+    [spaceDown, startPan, viewport.tx, viewport.ty, touch, selectMode]
   )
 
   const onViewportPointerMove = useCallback(
@@ -1657,6 +1687,19 @@ export function CanvasBoard({
         edgeLineGestureRef.current = null
       }
 
+      const tap = bgTapRef.current
+      if (tap && tap.pointerId === e.pointerId) {
+        bgTapRef.current = null
+        if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) {
+          setSelectedIds([])
+          setSelectedEdgeId(null)
+          setPostDragLeaveWatch(false)
+          setEditingCardId(null)
+          setEditingSectionTitleId(null)
+          ;(document.activeElement as HTMLElement | null)?.blur?.()
+        }
+      }
+
       const dragSnap = dragRef.current
       cardGestureRef.current = null
       if (sectionGestureRef.current?.pointerId === e.pointerId) {
@@ -1714,7 +1757,7 @@ export function CanvasBoard({
     const sx = rect.width / bw
     const sy = rect.height / bh
     const scale = Math.min(
-      CANVAS_SCALE_MAX,
+      touch ? 1 : CANVAS_SCALE_MAX,
       Math.max(CANVAS_SCALE_MIN, Math.min(sx, sy) * 0.92)
     )
     const cx = (minX + maxX) / 2
@@ -1724,7 +1767,113 @@ export function CanvasBoard({
       tx: rect.width / 2 - cx * scale,
       ty: rect.height / 2 - cy * scale,
     })
-  }, [nodes])
+  }, [nodes, touch])
+
+  // A desktop viewport usually points off-screen on a phone: open with everything visible.
+  const fittedRef = useRef(false)
+  useEffect(() => {
+    if (!touch || fittedRef.current) return
+    const frame = requestAnimationFrame(() => {
+      fittedRef.current = true
+      fitView()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [touch, fitView])
+
+  const cancelGestures = useCallback(() => {
+    cardGestureRef.current = null
+    sectionGestureRef.current = null
+    edgeLineGestureRef.current = null
+    marqueeRef.current = null
+    bgTapRef.current = null
+    setMarqueeBox(null)
+    setEdgeDraft(null)
+    setDraftPoint(null)
+    endPanOrDrag()
+  }, [endPanOrDrag])
+
+  const pinchHandlers = useCanvasPinch({
+    enabled: touch,
+    viewportRef,
+    viewportStateRef,
+    setViewport,
+    cancelGestures,
+    min: CANVAS_SCALE_MIN,
+    max: CANVAS_SCALE_MAX,
+  })
+
+  const clearTouchSelection = () => {
+    setConnectFrom(null)
+    setSelectMode(false)
+    setSelectedIds([])
+    setSelectedEdgeId(null)
+    setEditingCardId(null)
+    setPostDragLeaveWatch(false)
+  }
+
+  const connectTo = (fromId: string, toNode: CanvasNode) => {
+    setConnectFrom(null)
+    const fromNode = nodesRef.current.find((n) => n.id === fromId)
+    if (!fromNode || fromNode.id === toNode.id) return
+    const exists = edgesRef.current.some(
+      (ed) =>
+        (ed.from === fromId && ed.to === toNode.id) ||
+        (ed.from === toNode.id && ed.to === fromId)
+    )
+    if (exists) return
+    const centre = { x: toNode.x + toNode.w / 2, y: toNode.y + toNode.h / 2 }
+    const sides = pickBestSidePair(fromNode, toNode, centre, 'e')
+    pushHistory()
+    setEdges((prev) => [
+      ...prev,
+      { id: newId(), from: fromId, to: toNode.id, fromSide: sides.fromSide, toSide: sides.toSide },
+    ])
+    setSelectedIds([toNode.id])
+  }
+
+  // Focus inside the tap itself, otherwise iOS does not open the keyboard.
+  const editByTouch = () => {
+    const node = nodeMap.get(selectedIds[0])
+    const el = viewportRef.current
+    if (!node || !el) return
+    const rect = el.getBoundingClientRect()
+    const scale = Math.min(1, (rect.width - 32) / node.w)
+    flushSync(() => {
+      setEditingCardId(node.id)
+      setViewport({ scale, tx: 16 - node.x * scale, ty: 64 - node.y * scale })
+    })
+    const title = document.querySelector<HTMLInputElement>(`[data-card-title="${node.id}"]`)
+    const body = document.querySelector<HTMLTextAreaElement>(`[data-card-body="${node.id}"]`)
+    ;(title && !node.title ? title : body)?.focus()
+  }
+
+  const duplicateSelected = () => {
+    const copies = nodesRef.current
+      .filter((n) => selectedIds.includes(n.id))
+      .map((n) => {
+        const { taskId: _task, ...rest } = n
+        return { ...rest, id: newId(), x: n.x + 24, y: n.y + 24 } as CanvasNode
+      })
+    if (!copies.length) return
+    pushHistory()
+    setNodes((prev) => [...prev, ...copies])
+    setSelectedIds(copies.map((n) => n.id))
+  }
+
+  const deleteSelected = () => {
+    pushHistory()
+    const remove = new Set(selectedIds)
+    setEdges((prev) => prev.filter((ed) => !remove.has(ed.from) && !remove.has(ed.to)))
+    setNodes((prev) => prev.filter((n) => !remove.has(n.id)))
+    setEditingCardId(null)
+    setSelectedIds([])
+  }
+
+  const deleteSelectedEdge = () => {
+    pushHistory()
+    setEdges((prev) => prev.filter((ed) => ed.id !== selectedEdgeId))
+    setSelectedEdgeId(null)
+  }
 
   const selectedNodes = useMemo(
     () =>
@@ -2036,9 +2185,54 @@ export function CanvasBoard({
   const canUndo = historyPastRef.current.length > 0
   const canRedo = historyFutureRef.current.length > 0
 
+  const touchMore = () => {
+    const items: { id: string; label: string; onSelect: () => void }[] = []
+    const single = selectedNodes.length === 1 ? selectedNodes[0] : null
+    if (single) {
+      items.push({
+        id: 'task',
+        label: single.taskId ? t('canvas.hasTask') : t('canvas.createTask'),
+        onSelect: () =>
+          single.taskId ? void taskLink.openTask(single) : taskLink.openCreate(single),
+      })
+    }
+    for (const accent of CARD_ACCENTS) {
+      items.push({ id: accent, label: t(`canvas.accent.${accent}`), onSelect: () => applyAccentToSelection(accent) })
+    }
+    items.push({ id: 'focus', label: t('canvas.frameSelection'), onSelect: focusSelection })
+    if (selectedNodes.length >= 2 && !selectionIsWholeSection) {
+      items.push({ id: 'group', label: t('canvas.groupIntoSection'), onSelect: groupSelectedIntoSection })
+    }
+    const section = sections.find((s) => s.nodeIds.some((id) => selectedIds.includes(id)))
+    if (section) {
+      items.push({
+        id: 'rename-group',
+        label: t('mweb.canvas.renameGroup'),
+        onSelect: () => {
+          flushSync(() => beginEditSectionTitle(section.id))
+          document.querySelector<HTMLInputElement>('.canvas-section-title-input')?.focus()
+        },
+      })
+    }
+    if (selectionTouchesSection) {
+      items.push({ id: 'ungroup', label: t('canvas.ungroupSection'), onSelect: removeSelectedFromSections })
+    }
+    if (selectedNodes.length >= 2) {
+      for (const mode of ['v-left', 'v-center', 'v-right', 'h-top', 'h-center', 'h-bottom'] as const) {
+        items.push({ id: mode, label: t(`mweb.canvas.align.${mode}`), onSelect: () => alignSelected(mode) })
+      }
+    }
+    if (selectedNodes.length >= 3) {
+      items.push({ id: 'dist-x', label: t('mweb.canvas.align.distX'), onSelect: () => distributeSelected('x') })
+      items.push({ id: 'dist-y', label: t('mweb.canvas.align.distY'), onSelect: () => distributeSelected('y') })
+    }
+    return items
+  }
+
   return (
     <div className="canvas-page">
       <div
+        {...pinchHandlers}
         ref={viewportRef}
         className={`canvas-viewport ${panning ? 'is-panning' : ''}`}
         onPointerDown={onViewportPointerDown}
@@ -2194,6 +2388,11 @@ export function CanvasBoard({
                   if (e.button !== 0) return
                   const target = e.target as HTMLElement
                   if (target.closest('[data-canvas-port], [data-canvas-task]')) return
+                  if (touch && connectFrom) {
+                    e.stopPropagation()
+                    connectTo(connectFrom, node)
+                    return
+                  }
 
                   const inBodyField = !!target.closest('[data-card-body]')
                   const inTitleField = !!target.closest('.canvas-node-title')
@@ -2226,7 +2425,7 @@ export function CanvasBoard({
                     duplicateDrag: e.ctrlKey || e.metaKey,
                   }
                   setSelectedEdgeId(null)
-                  if (e.shiftKey) {
+                  if (e.shiftKey || (touch && selectMode)) {
                     setSelectedIds((prev) => {
                       const set = new Set(prev)
                       if (set.has(node.id)) set.delete(node.id)
@@ -2519,7 +2718,7 @@ export function CanvasBoard({
           </div>
         </div>
 
-        {selectionBubblePos && (
+        {!touch && selectionBubblePos && (
           <div
             className="canvas-group-bubble"
             style={{
@@ -2722,6 +2921,29 @@ export function CanvasBoard({
         </div>
       </div>
 
+      {touch ? (
+        <CanvasTouchBar
+          selectedCount={selectedIds.length}
+          edgeSelected={!!selectedEdgeId}
+          editing={!!editingCardId}
+          connecting={!!connectFrom}
+          selectMode={selectMode}
+          onAdd={addNodeCenterVisible}
+          onAi={() => {
+            setAiError(null)
+            setAiOpen(true)
+          }}
+          onSelectMode={() => setSelectMode((on) => !on)}
+          onEdit={editByTouch}
+          onDoneEditing={() => editingCardId && flushSaveAndExitCardEdit(editingCardId)}
+          onConnect={() => setConnectFrom(selectedIds[0] ?? null)}
+          onDuplicate={duplicateSelected}
+          onDelete={deleteSelected}
+          onDeleteEdge={deleteSelectedEdge}
+          onClear={clearTouchSelection}
+          more={touchMore()}
+        />
+      ) : (
       <div className="canvas-floating-bar" role="toolbar" aria-label={t('canvas.toolbarAria')}>
         <button
           type="button"
@@ -2782,6 +3004,7 @@ export function CanvasBoard({
           {t('canvas.frameSelection')}
         </button>
       </div>
+      )}
 
       <CanvasAiPromptModal
         open={aiOpen}

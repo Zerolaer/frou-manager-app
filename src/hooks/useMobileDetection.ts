@@ -14,8 +14,9 @@ export function useMobileDetection() {
       }
 
       const width = window.innerWidth
-      setIsMobile(width < 768) // md breakpoint
-      setIsTablet(width >= 768 && width < 1024) // md to lg breakpoint
+      const mobile = isMobileUI()
+      setIsMobile(mobile) // md breakpoint, or a phone in landscape
+      setIsTablet(!mobile && width >= 768 && width < 1024) // md to lg breakpoint
     }
 
     checkDevice()

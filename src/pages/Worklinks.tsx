@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Search, Play, Link2, AlertTriangle, X } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import { PageErrorBoundary } from '@/components/ErrorBoundaries'
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
 import { useModalConfirm } from '@/utils/modalConfirm'
@@ -33,6 +34,7 @@ function isMissingTable(err: unknown): boolean {
 
 function WorklinksPageContent() {
   const { t } = useSafeTranslation()
+  const mobileWeb = useMobileWeb()
   const { userId } = useSupabaseAuth()
   const { confirm } = useModalConfirm()
 
@@ -290,6 +292,19 @@ function WorklinksPageContent() {
             <button type="button" onClick={() => setBlocked(openUrls(blocked))}>{t('worklinks.openRest')}</button>
             <button type="button" className="wl-banner-close" onClick={() => setBlocked([])} aria-label={t('actions.close')}><X size={14} /></button>
           </div>
+        )}
+
+        {/* Phone browsers allow one window per tap: list the rest as plain links. */}
+        {mobileWeb && blocked.length > 0 && (
+          <ul className="mweb-list" aria-label={t('mweb.links.blocked')}>
+            {blocked.map((url) => (
+              <li key={url} className="mweb-row">
+                <a className="mweb-row__main" href={url} target="_blank" rel="noreferrer noopener" onClick={() => setBlocked((list) => list.filter((u) => u !== url))}>
+                  <span className="mweb-row__title">{url}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         )}
 
         {loading ? (

@@ -1,0 +1,1436 @@
+/*
+ * Phone browser UI. Every selector starts with html.mweb, so nothing here reaches
+ * the desktop layout or the native shell.
+ */
+
+/* ── Frame ─────────────────────────────────────────────────────────────── */
+
+html.mweb .app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  width: 100%;
+  background: var(--background) !important;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+html.mweb .mweb-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  height: auto !important;
+  max-height: none !important;
+  background: var(--background);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+html.mweb .mweb-main > * {
+  min-width: 0;
+}
+
+html.mweb .mweb-header {
+  flex: none;
+  padding: calc(0.75rem + env(safe-area-inset-top, 0px)) 1rem 0.625rem;
+  background: var(--background);
+}
+
+html.mweb .mweb-header--compact {
+  padding-top: calc(0.25rem + env(safe-area-inset-top, 0px));
+  padding-bottom: 0.25rem;
+}
+
+html.mweb .mweb-header__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+html.mweb .mweb-header h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 !important;
+  font-size: 1.75rem !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  color: #111827;
+  overflow-wrap: anywhere;
+}
+
+html.mweb .mweb-header--compact h1 {
+  font-size: 1.25rem !important;
+}
+
+html.mweb .mweb-header__sub {
+  margin-top: 0.5rem;
+}
+
+html.mweb .mweb-header__sub button {
+  min-height: 44px;
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+
+html.mweb .mweb-icon-btn,
+html.mweb .mweb-primary,
+html.mweb .mweb-secondary,
+html.mweb .mweb-text-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  font-size: 0.9375rem !important;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.mweb .mweb-icon-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0 !important;
+  border-radius: 14px;
+  color: #374151;
+}
+
+html.mweb .mweb-icon-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+html.mweb .mweb-icon-btn:active {
+  background: #e5e7eb;
+}
+
+html.mweb .mweb-primary {
+  padding: 0 1rem !important;
+  border-radius: 14px;
+  background: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-secondary {
+  padding: 0 1rem !important;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  color: #111827;
+}
+
+html.mweb .mweb-primary svg,
+html.mweb .mweb-secondary svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+html.mweb .mweb-primary--block,
+html.mweb .mweb-secondary--block {
+  width: 100%;
+}
+
+html.mweb .mweb-text-btn {
+  padding: 0 0.5rem !important;
+  color: #2563eb;
+}
+
+/* Long titles in a narrow header: keep the icon, hide the word. */
+@media (max-width: 359px) {
+  html.mweb .mweb-header .mweb-primary {
+    width: 44px;
+    padding: 0 !important;
+  }
+  html.mweb .mweb-header .mweb-primary span {
+    display: none;
+  }
+}
+
+html.mweb :focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ── Bottom navigation ─────────────────────────────────────────────────── */
+
+html.mweb .mweb-nav {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #fff;
+  border-top: 1px solid #e5e7eb;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html.mweb .mweb-nav__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 4px 2px !important;
+  border-radius: 0;
+  color: #6b7280;
+  font-size: 0.6875rem !important;
+  font-weight: 600;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.mweb .mweb-nav__item svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 2px 10px;
+  box-sizing: content-box;
+  border-radius: 999px;
+}
+
+html.mweb .mweb-nav__item[aria-current='page'] {
+  color: #111827;
+}
+
+html.mweb .mweb-nav__item[aria-current='page'] svg {
+  background: #171717;
+  color: #fff;
+}
+
+/* ── Sheets ────────────────────────────────────────────────────────────── */
+
+html.mweb .mweb-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: calc(var(--mweb-vh, 100vh) - 24px);
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  outline: none;
+}
+
+html.mweb .mweb-sheet__title {
+  margin: 0 0 0.25rem !important;
+  padding: 0 0.875rem;
+  font-weight: 700;
+  color: #111827;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex: none;
+}
+
+html.mweb .mweb-sheet__scroll {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+html.mweb .mobile-action-sheet__item {
+  flex: none;
+  text-decoration: none;
+  justify-content: flex-start;
+}
+
+html.mweb .mobile-action-sheet__item svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+html.mweb .mobile-action-sheet__cancel {
+  flex: none;
+}
+
+html.mweb .mweb-sheet__label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+html.mweb .mweb-sheet__value {
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #6b7280;
+  font-weight: 400;
+}
+
+html.mweb .mweb-sheet__item--active {
+  background: #f3f4f6;
+  font-weight: 700;
+}
+
+html.mweb .mweb-sheet__divider {
+  height: 1px;
+  margin: 0.5rem 0;
+  background: #e5e7eb;
+}
+
+html.mweb .mweb-sheet__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.875rem;
+  font-weight: 500;
+}
+
+/* ── Shared page pieces ────────────────────────────────────────────────── */
+
+html.mweb .mweb-tasks,
+html.mweb .mweb-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+html.mweb .mweb-page {
+  gap: 0.75rem;
+  padding: 0.25rem 1rem 1.5rem;
+}
+
+html.mweb .mweb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+html.mweb .mweb-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 0.875rem !important;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  background: #fff;
+  font-weight: 600;
+  color: #111827;
+}
+
+html.mweb .mweb-select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.mweb .mweb-select svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+html.mweb .mweb-segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 14px;
+  background: #ececee;
+}
+
+html.mweb .mweb-segment button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem !important;
+  border-radius: 12px;
+  font-size: 0.875rem !important;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+html.mweb .mweb-segment button.is-active {
+  background: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-state {
+  padding: 1.5rem 0.5rem;
+  text-align: center;
+  color: #6b7280;
+}
+
+html.mweb .mweb-state p {
+  margin: 0 0 0.5rem !important;
+}
+
+html.mweb .mweb-state__hint {
+  font-size: 0.875rem;
+}
+
+html.mweb .mweb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+html.mweb .mweb-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #fff;
+}
+
+html.mweb .mweb-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.625rem;
+  min-height: 48px;
+  padding: 0.25rem 0.625rem !important;
+  text-align: left;
+}
+
+html.mweb .mweb-row__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+html.mweb .mweb-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+}
+
+html.mweb .mweb-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+html.mweb .mweb-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0.875rem;
+  font-weight: 500;
+}
+
+html.mweb .mweb-field input,
+html.mweb .mweb-field select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 1rem;
+}
+
+html.mweb .mweb-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem 0.75rem;
+}
+
+html.mweb .mweb-swatches button {
+  height: 44px;
+  padding: 0 !important;
+  border-radius: 999px;
+  border: 3px solid #fff;
+}
+
+html.mweb .mweb-swatches button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #171717;
+}
+
+/* ── Tasks ─────────────────────────────────────────────────────────────── */
+
+html.mweb .mweb-weekbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+html.mweb .mweb-weekbar > span {
+  flex: 1;
+  text-align: center;
+}
+
+html.mweb .mweb-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+html.mweb .mweb-days button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 60px;
+  padding: 6px 0 !important;
+  border-radius: 14px;
+  font-size: 0.75rem !important;
+  color: #6b7280;
+}
+
+html.mweb .mweb-days strong {
+  font-size: 1.0625rem;
+  color: #111827;
+}
+
+html.mweb .mweb-days i {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+}
+
+html.mweb .mweb-days i[data-on] {
+  background: currentColor;
+}
+
+html.mweb .mweb-days button.is-today {
+  background: #ececee;
+}
+
+html.mweb .mweb-days button.is-active {
+  background: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-days button.is-active strong {
+  color: #fff;
+}
+
+html.mweb .mweb-day {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+html.mweb .mweb-day h2 {
+  margin: 0.25rem 0 0 !important;
+  font-size: 0.875rem !important;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+html.mweb .mweb-day h2::first-letter {
+  text-transform: uppercase;
+}
+
+html.mweb .mweb-task {
+  display: flex;
+  align-items: flex-start;
+  padding: 0.25rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #fff;
+}
+
+html.mweb .mweb-task__check {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 48px;
+  padding: 0 !important;
+}
+
+html.mweb .mweb-task__check span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #9ca3af;
+  border-radius: 999px;
+}
+
+html.mweb .mweb-task.is-closed .mweb-task__check span {
+  background: #171717;
+  border-color: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-task__check svg {
+  width: 14px;
+  height: 14px;
+}
+
+html.mweb .mweb-task__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 48px;
+  padding: 0.625rem 0.25rem !important;
+  text-align: left;
+}
+
+html.mweb .mweb-task__title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+}
+
+html.mweb .mweb-task.is-closed .mweb-task__title {
+  text-decoration: line-through;
+  color: #6b7280;
+}
+
+html.mweb .mweb-task__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: #6b7280;
+}
+
+html.mweb .mweb-task__project {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+html.mweb .mweb-filter {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-top: 1px solid #e5e7eb;
+}
+
+html.mweb .mweb-filter legend {
+  padding-top: 0.5rem;
+  font-weight: 700;
+}
+
+html.mweb .mweb-filter label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+html.mweb .mweb-filter input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: #171717;
+}
+
+html.mweb .mweb-board {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+html.mweb .mweb-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 14px;
+  background: #ececee;
+}
+
+html.mweb .mweb-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 2px !important;
+  border-radius: 12px;
+  font-size: 0.6875rem !important;
+  line-height: 1.2;
+  text-align: center;
+  color: #4b5563;
+}
+
+html.mweb .mweb-tabs button.is-active {
+  background: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-tabs__count {
+  font-weight: 700;
+}
+
+html.mweb .mweb-board__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+html.mweb .mweb-board__open {
+  flex: 1;
+  min-width: 0;
+  padding: 0 !important;
+  text-align: left;
+}
+
+html.mweb .mweb-board__open .task-card {
+  width: 100%;
+}
+
+/* ── Home ──────────────────────────────────────────────────────────────── */
+
+/* Desktop pages lock #main-content; on the phone the page itself scrolls. */
+html.mweb body #main-content.mweb-main {
+  height: auto !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+html.mweb .mweb-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+html.mweb .mweb-section h2 {
+  margin: 0 !important;
+  font-size: 1.125rem !important;
+  font-weight: 700;
+  color: #111827;
+}
+
+html.mweb .mweb-section__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #2563eb;
+}
+
+html.mweb .mweb-section__link svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+html.mweb .mweb-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  background: #fff;
+}
+
+html.mweb .mweb-card > * {
+  height: auto !important;
+}
+
+html.mweb .mweb-home__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+html.mweb .mweb-card .px-6 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+html.mweb .mweb-card .p-6 {
+  padding: 1rem;
+}
+
+html.mweb .mweb-home__pair .px-6 {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+
+html.mweb.mweb-dark :is(.mweb-card) {
+  background: #1b1b1d !important;
+  border-color: #303034 !important;
+}
+
+html.mweb.mweb-dark :is(.mweb-section h2) {
+  color: #f4f4f5 !important;
+}
+
+/* ── Finance ───────────────────────────────────────────────────────────── */
+
+html.mweb .mweb-finance__period {
+  display: flex;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+html.mweb .mweb-finance__period select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+html.mweb .mweb-balance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  width: 100%;
+  padding: 1rem 1.25rem !important;
+  border-radius: 20px;
+  background: #171717;
+  color: #fff;
+  text-align: left;
+}
+
+html.mweb .mweb-balance strong {
+  font-size: 2rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+html.mweb .mweb-balance__hint {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  opacity: 0.75;
+}
+
+html.mweb .mweb-balance__hint svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+html.mweb .mweb-finance__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+html.mweb .mweb-row--child {
+  margin-left: 1.25rem;
+}
+
+html.mweb .mweb-row__amount {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+html.mweb.mweb-dark .mweb-balance {
+  background: #f4f4f5;
+  color: #111113;
+}
+
+html.mweb.mweb-dark .mweb-balance * {
+  color: #111113 !important;
+}
+
+/* ── Canvas ────────────────────────────────────────────────────────────── */
+
+html.mweb .canvas-project-layout {
+  flex: 1;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+html.mweb .canvas-project-main,
+html.mweb .canvas-project-board-wrap {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+html.mweb .canvas-page {
+  flex: 1;
+}
+
+/* Card text keeps its desktop size so heights match; 16px only while typing (no iOS zoom). */
+html.mweb .canvas-node textarea.canvas-node-body-inactive {
+  font-size: 14px !important;
+}
+
+html.mweb .canvas-node--kind-text textarea.canvas-node-body-inactive {
+  font-size: 16px !important;
+}
+
+html.mweb .canvas-node input.canvas-node-title-inactive {
+  font-size: 11px !important;
+  min-height: 0 !important;
+}
+
+html.mweb .canvas-node textarea:not(.canvas-node-body-inactive),
+html.mweb .canvas-node input:not(.canvas-node-title-inactive),
+html.mweb .canvas-section-title-input {
+  font-size: 16px !important;
+}
+
+/* 44px hit areas around the 12px ports and the edge lines. */
+html.mweb .canvas-ports .canvas-port {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 16px;
+  height: 16px;
+  padding: 0 !important;
+}
+
+html.mweb .canvas-ports .canvas-port::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+}
+
+html.mweb .canvas-edge-hit {
+  stroke-width: 32px;
+}
+
+html.mweb .canvas-control-bubble {
+  top: 0.5rem;
+  bottom: auto;
+  left: auto;
+  right: 0.5rem;
+  max-width: calc(100% - 1rem);
+}
+
+html.mweb .canvas-control-bubble-btn {
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+}
+
+html.mweb .canvas-control-bubble-sep {
+  display: none;
+}
+
+html.mweb .canvas-node-task button {
+  min-height: 44px !important;
+}
+
+html.mweb .mweb-canvasbar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  overflow-x: auto;
+  border-top: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+html.mweb .mweb-canvasbar__btn {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 4px !important;
+  border-radius: 12px;
+  font-size: 0.6875rem !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+html.mweb .mweb-canvasbar__btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+html.mweb .mweb-canvasbar__btn.is-primary,
+html.mweb .mweb-canvasbar__btn.is-on {
+  background: #171717;
+  color: #fff;
+}
+
+html.mweb .mweb-canvasbar__btn.is-destructive {
+  color: #dc2626;
+}
+
+html.mweb .mweb-canvasbar__hint {
+  flex: 1;
+  align-self: center;
+  margin: 0 !important;
+  font-weight: 600;
+}
+
+html.mweb .mweb-sheet__pair {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+html.mweb .mweb-sheet__pair > .mobile-action-sheet__item {
+  flex: 1;
+  min-width: 0;
+}
+
+html.mweb.mweb-dark .mweb-canvasbar {
+  background: #1b1b1d;
+  border-color: #303034;
+}
+
+html.mweb.mweb-dark .canvas-viewport {
+  background-color: #18181b;
+  background-image: radial-gradient(circle, #3f3f46 1px, transparent 1px);
+}
+
+/* Cards stay light paper in the dark theme. */
+html.mweb.mweb-dark .canvas-node :is(input, textarea) {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  color: #1f2937 !important;
+}
+
+/* ── Notes ─────────────────────────────────────────────────────────────── */
+
+html.mweb .notes-page,
+html.mweb .notes-page.is-collapsed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: auto;
+  overflow: visible;
+  padding: 0 1rem 1.5rem;
+}
+
+html.mweb .notes-folders {
+  height: auto;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  overflow: visible;
+}
+
+html.mweb .notes-content {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  overflow: visible;
+}
+
+html.mweb .notes-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+html.mweb .notes-grid .task-card h3 {
+  padding-right: 2.75rem;
+  overflow-wrap: anywhere;
+}
+
+html.mweb .mweb-note__menu {
+  position: absolute !important;
+  top: 4px;
+  right: 4px;
+}
+
+html.mweb .mweb-folders {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+html.mweb .mweb-folders__strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.mweb .mweb-folders__chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 12rem;
+  min-height: 44px;
+  padding: 0 0.875rem !important;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 600;
+}
+
+html.mweb .mweb-folders__chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.mweb .mweb-folders__chip.is-active {
+  background: #171717;
+  border-color: #171717;
+  color: #fff;
+}
+
+html.mweb.mweb-dark .mweb-folders__chip {
+  background: #1b1b1d;
+  border-color: #303034;
+}
+
+html.mweb.mweb-dark .mweb-folders__chip.is-active {
+  background: #f4f4f5;
+  color: #111113;
+}
+
+/* Note editor toolbar wraps instead of shrinking. */
+html.mweb .side-modal-panel .note-editor {
+  min-height: 40vh;
+}
+
+/* ── Work links ────────────────────────────────────────────────────────── */
+
+html.mweb .worklinks-page .wl-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html.mweb .worklinks-page .wl-card {
+  min-width: 0;
+}
+
+html.mweb .worklinks-page .wl-card-group {
+  max-width: 6rem;
+}
+
+html.mweb .worklinks-page .wl-toolbar-title h2 {
+  white-space: normal;
+}
+
+html.mweb .worklinks-page .wl-card {
+  padding: 8px 4px 8px 12px;
+  min-height: 72px;
+}
+
+html.mweb .worklinks-page .wl-card-group {
+  position: static;
+}
+
+html.mweb .worklinks-page .wl-search {
+  height: 44px;
+}
+
+html.mweb .worklinks-page .wl-search input {
+  font-size: 16px;
+  min-height: 0;
+  border: 0 !important;
+}
+
+html.mweb .worklinks-page .wl-search button {
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+}
+
+html.mweb .worklinks-page .wl-launch,
+html.mweb .worklinks-page .wl-banner button {
+  min-height: 44px;
+}
+
+html.mweb .worklinks-page .wl-color-dot,
+html.mweb [role='dialog'] .wl-color-dot {
+  width: 44px;
+  height: 44px;
+}
+
+html.mweb.mweb-dark .worklinks-page :is(.wl-card, .wl-search) {
+  background: #1b1b1d;
+  border-color: #303034;
+}
+
+html.mweb.mweb-dark .worklinks-page :is(.wl-card-title, .wl-toolbar-title h2) {
+  color: #f4f4f5 !important;
+}
+
+/* ── Settings ──────────────────────────────────────────────────────────── */
+
+html.mweb .settings-page,
+html.mweb .settings-page.is-collapsed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: auto;
+  overflow: visible;
+  padding: 0 1rem 1.5rem;
+}
+
+html.mweb .settings-sidebar {
+  height: auto;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+html.mweb .settings-sidebar-head {
+  display: none;
+}
+
+html.mweb .settings-sidebar nav {
+  flex-direction: row;
+  overflow-x: auto;
+  padding: 0;
+  scrollbar-width: none;
+}
+
+html.mweb .settings-sidebar nav button {
+  flex: none;
+  width: auto;
+  height: 44px;
+}
+
+html.mweb .settings-content {
+  height: auto;
+  padding: 1rem !important;
+  overflow: visible;
+  border-color: #e5e7eb;
+  border-radius: 20px;
+}
+
+html.mweb .settings-content :is(button, select) {
+  min-height: 44px;
+}
+
+html.mweb .settings-content :is(.flex.items-center.justify-between) {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+html.mweb.mweb-dark .settings-content {
+  background: #1b1b1d;
+  border-color: #303034;
+}
+
+/* Subtasks / To-do switch: room for 44px targets and both labels. */
+html.mweb .mweb-subtask-mode {
+  height: auto;
+  min-width: 11rem;
+}
+
+html.mweb .mweb-subtask-mode button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+/* Share dialog: the email gets its own line so it is never cut off. */
+html.mweb .mweb-member {
+  flex-wrap: wrap;
+}
+
+html.mweb .mweb-member > span:first-child {
+  flex: 1 1 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Tablets keep the desktop layout, but have no hover: show the actions that only
+ * appear on hover. A mouse-driven desktop never matches this query.
+ */
+@media (hover: none) and (min-width: 768px) {
+  .note-card-menu {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .wl-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .wl-card-ext {
+    display: none;
+  }
+
+  .wl-item-wrap:not(.is-dragging) .wl-item-tools {
+    display: flex;
+  }
+
+  .wl-item-wrap .wl-item-count {
+    visibility: hidden;
+  }
+
+  .wl-item-wrap .wl-item-name {
+    padding-right: 78px;
+  }
+}
+
+/* Very narrow phones: the group chip moves under the link instead of squeezing it. */
+@media (max-width: 359px) {
+  html.mweb .worklinks-page .wl-card {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  html.mweb .worklinks-page .wl-card-group {
+    grid-column: 2 / -1;
+    justify-self: start;
+    max-width: 100%;
+  }
+}
+
+/* ── Side modals (task editor, new task, note editor) become full screen ── */
+
+html.mweb .side-modal-track {
+  inset: var(--mweb-vtop, 0px) 0 auto 0 !important;
+  height: var(--mweb-vh, 100%);
+  padding: 0 !important;
+  align-items: stretch;
+}
+
+html.mweb .side-modal-panel {
+  width: 100vw !important;
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0;
+  border-radius: 0 !important;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html.mweb .side-modal-panel button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+html.mweb .side-modal-panel input,
+html.mweb .side-modal-panel textarea,
+html.mweb .side-modal-panel [contenteditable] {
+  font-size: 16px !important;
+}
+
+html.mweb .side-modal-panel input:not([type='checkbox']):not([type='radio']) {
+  min-height: 44px;
+}
+
+html.mweb .side-modal-panel .tm-columns {
+  display: block;
+  height: auto;
+}
+
+html.mweb .side-modal-panel .tm-main,
+html.mweb .side-modal-panel .tm-aside {
+  width: 100%;
+  overflow: visible;
+}
+
+html.mweb .side-modal-panel .tm-main {
+  padding: 1rem;
+}
+
+html.mweb .side-modal-panel .tm-aside {
+  padding: 0.5rem 0 1rem;
+}
+
+html.mweb .side-modal-panel .grid-cols-2 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Centred modals follow the visible viewport so the footer stays above the keyboard. */
+html.mweb [role='dialog'] button {
+  min-height: 44px;
+}
+
+/* ── Dark ──────────────────────────────────────────────────────────────── */
+
+html.mweb.mweb-dark {
+  color-scheme: dark;
+  --background: #0f0f10;
+}
+
+html.mweb.mweb-dark body,
+html.mweb.mweb-dark #root {
+  background: #0f0f10 !important;
+  color: #ececec;
+}
+
+html.mweb.mweb-dark :is(.bg-white, .mweb-nav, .mweb-row, .mweb-task, .mweb-select, .mweb-secondary, .mobile-action-sheet__panel, .kanban-card, .task-card, .side-modal-panel, .mweb-field input, .mweb-field select) {
+  background: #1b1b1d !important;
+  border-color: #303034 !important;
+  color: #ececec;
+}
+
+html.mweb.mweb-dark :is(.bg-gray-50, .bg-gray-100, .bg-\[\#F8F8F8\], .mweb-segment, .mweb-tabs, .mweb-chip:not([style]), .mweb-days button.is-today, .mweb-sheet__item--active, .mobile-action-sheet__cancel) {
+  background: #27272a !important;
+  color: #e4e4e7;
+}
+
+html.mweb.mweb-dark :is(.text-gray-900, .text-gray-800, .text-gray-700, .text-black, .mweb-header h1, .mweb-task__title, .mweb-days strong, .mweb-icon-btn, .mobile-action-sheet__item, .mweb-sheet__title, .mweb-select, .mweb-nav__item[aria-current='page'], h1, h2, h3, label) {
+  color: #f4f4f5 !important;
+}
+
+html.mweb.mweb-dark :is(.text-gray-600, .text-gray-500, .text-gray-400, .mweb-task__meta, .mweb-day h2, .mweb-state, .mweb-days button, .mweb-nav__item, .mweb-segment button, .mweb-tabs button, .mweb-sheet__value) {
+  color: #a1a1aa !important;
+}
+
+html.mweb.mweb-dark :is(.border, .border-t, .border-b, .border-gray-100, .border-gray-200, .border-gray-300, .border-gray-200\/60, .mweb-sheet__divider, .mweb-filter) {
+  border-color: #303034 !important;
+}
+
+html.mweb.mweb-dark .mweb-sheet__divider {
+  background: #303034;
+}
+
+html.mweb.mweb-dark :is(input, textarea, select, [contenteditable]) {
+  background-color: #232326 !important;
+  border-color: #3f3f46 !important;
+  color: #f4f4f5 !important;
+}
+
+html.mweb.mweb-dark :is(.mweb-primary, .bg-black, .mweb-segment button.is-active, .mweb-tabs button.is-active, .mweb-days button.is-active, .mweb-nav__item[aria-current='page'] svg, .mweb-task.is-closed .mweb-task__check span) {
+  background: #f4f4f5 !important;
+  color: #111113 !important;
+  border-color: #f4f4f5 !important;
+}
+
+html.mweb.mweb-dark .mweb-days button.is-active strong,
+html.mweb.mweb-dark .mweb-primary *,
+html.mweb.mweb-dark .bg-black * {
+  color: #111113 !important;
+}
+
+html.mweb.mweb-dark .mweb-text-btn {
+  color: #8ab4ff;
+}

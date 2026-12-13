@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { ChevronLeft, Plus, Play, Pencil, Trash2, Star, Folder, Layers, Inbox } from 'lucide-react'
+import { ChevronLeft, Plus, Play, Pencil, Trash2, Star, Folder, Layers, Inbox, MoreHorizontal } from 'lucide-react'
+import ActionSheet from '@/mweb/ActionSheet'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 import type { WorklinkGroup } from '@/features/worklinks/types'
 
@@ -33,6 +35,50 @@ export default function WorklinksSidebar({
     { id: WL_PINNED, label: t('worklinks.pinned'), icon: Star },
     { id: WL_UNFILED, label: t('worklinks.noGroup'), icon: Inbox },
   ]
+
+  // Phone: a row of chips; the selected group gets a button for its actions.
+  const touch = useMobileWeb()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const activeIndex = groups.findIndex((g) => g.id === activeId)
+  const activeGroup = activeIndex >= 0 ? groups[activeIndex] : null
+
+  if (touch) {
+    return (
+      <nav className="mweb-folders" aria-label={t('worklinks.groups')}>
+        <div className="mweb-folders__strip">
+          {[...system.map((s) => ({ id: s.id as string, name: s.label, color: null as string | null | undefined, group: false })), ...groups.map((g) => ({ id: g.id, name: g.name, color: g.color, group: true }))].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={activeId === item.id}
+              className={`mweb-folders__chip ${activeId === item.id ? 'is-active' : ''}`}
+              onClick={() => onChange(item.id)}
+            >
+              {item.group && <span className="mweb-dot" style={{ background: item.color ?? '#94a3b8' }} />}
+              <span>{item.name} · {counts[item.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        {activeGroup && (
+          <button type="button" className="mweb-icon-btn" aria-label={t('mweb.links.groupActions', { name: activeGroup.name })} onClick={() => setSheetOpen(true)}>
+            <MoreHorizontal aria-hidden />
+          </button>
+        )}
+        <ActionSheet
+          open={sheetOpen && !!activeGroup}
+          title={activeGroup?.name}
+          onClose={() => setSheetOpen(false)}
+          actions={activeGroup ? [
+            { id: 'open', label: t('worklinks.openGroup'), icon: <Play />, onSelect: () => onOpenGroup(activeGroup) },
+            { id: 'edit', label: t('actions.edit'), icon: <Pencil />, onSelect: () => onEditGroup(activeGroup) },
+            ...(activeIndex > 0 ? [{ id: 'up', label: t('mweb.moveUp'), onSelect: () => onReorder(activeGroup.id, groups[activeIndex - 1].id) }] : []),
+            ...(activeIndex < groups.length - 1 ? [{ id: 'down', label: t('mweb.moveDown'), onSelect: () => onReorder(activeGroup.id, groups[activeIndex + 1].id) }] : []),
+            { id: 'delete', label: t('actions.delete'), icon: <Trash2 />, destructive: true, onSelect: () => onDeleteGroup(activeGroup) },
+          ] : []}
+        />
+      </nav>
+    )
+  }
 
   return (
     <aside className="notes-folders wl-sidebar" style={{ width: collapsed ? 72 : 280 }}>

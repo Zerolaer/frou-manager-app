@@ -18,7 +18,13 @@ export function isNativeAndroid(): boolean {
 /** Mobile UI: native iOS app or narrow viewport (same breakpoint as Tailwind md). */
 export function isMobileViewport(): boolean {
   if (typeof window === 'undefined') return false
-  return window.innerWidth < 768
+  return window.innerWidth < 768 || isPhoneLandscape()
+}
+
+/** A phone turned sideways is wider than the breakpoint but is still a phone. */
+export function isPhoneLandscape(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia || isNativeApp()) return false
+  return window.innerWidth < 1024 && window.matchMedia('(pointer: coarse) and (max-height: 500px)').matches
 }
 
 export function isMobileUI(): boolean {

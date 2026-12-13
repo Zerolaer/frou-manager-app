@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react'
 import { useSafeTranslation } from '@/utils/safeTranslation'
+import { useMobileWeb } from '@/mweb/useMobileWeb'
 import { supabase } from '@/lib/supabaseClient'
 import MobileModal, { MOBILE_MODAL_STACKED_PX } from '@/components/ui/MobileModal'
 import { ModalButton } from '@/components/ui/ModalSystem'
@@ -115,6 +116,8 @@ export default function MobileCellEditor({
   onAddSubcategory,
 }: Props) {
   const { t } = useSafeTranslation()
+  // Reordering, cents and descriptive labels are mobile web only; native is unchanged.
+  const mobileWeb = useMobileWeb()
   const [loading, setLoading] = useState(true)
   const [items, setItems] = useState<Entry[]>([])
   const [amount, setAmount] = useState('')
@@ -150,9 +153,25 @@ export default function MobileCellEditor({
   )
 
   const fmt = useMemo(
-    () => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }),
-    []
+    () =>
+      new Intl.NumberFormat('ru-RU', {
+        style: 'currency',
+        currency: 'EUR',
+        maximumFractionDigits: mobileWeb ? 2 : 0,
+      }),
+    [mobileWeb]
   )
+
+  async function moveItem(index: number, delta: number) {
+    const to = index + delta
+    if (to < 0 || to >= items.length) return
+    const next = items.slice()
+    const [moved] = next.splice(index, 1)
+    next.splice(to, 0, moved)
+    const ordered = next.map((it, position) => ({ ...it, position }))
+    setItems(ordered)
+    await Promise.all(ordered.map((it) => supabase.from('finance_entries').update({ position: it.position }).eq('id', it.id)))
+  }
 
   function sumIncluded(list: Entry[]) {
     return list.reduce((s, e) => {
@@ -469,7 +488,11 @@ export default function MobileCellEditor({
                         <InclusionToggle
                           included={item.included}
                           onToggle={() => void toggleIncluded(item.id, !item.included)}
-                          label={item.included ? t('actions.close') : t('actions.confirm')}
+                          label={
+                            mobileWeb
+                              ? t(item.included ? 'mweb.finance.exclude' : 'mweb.finance.include')
+                              : item.included ? t('actions.close') : t('actions.confirm')
+                          }
                         />
                       </div>
                       <div className={ENTRY_CONTROL_AMOUNT}>
@@ -508,6 +531,28 @@ export default function MobileCellEditor({
                       onChange={(e) => changeNote(item.id, e.target.value)}
                       className={DESC_FIELD_CLASS}
                     />
+                    {mobileWeb && items.length > 1 && (
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          className={ICON_BTN}
+                          disabled={index === 0}
+                          onClick={() => void moveItem(index, -1)}
+                          aria-label={t('mweb.finance.entryUp')}
+                        >
+                          <ArrowUp className="h-4 w-4 shrink-0" />
+                        </button>
+                        <button
+                          type="button"
+                          className={ICON_BTN}
+                          disabled={index === items.length - 1}
+                          onClick={() => void moveItem(index, 1)}
+                          aria-label={t('mweb.finance.entryDown')}
+                        >
+                          <ArrowDown className="h-4 w-4 shrink-0" />
+                        </button>
+                      </div>
+                    )}
                   </article>
                 ))}
               </section>
