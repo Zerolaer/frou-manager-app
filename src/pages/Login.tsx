@@ -8,6 +8,7 @@ import GoogleSignInButton from '@/components/auth/GoogleSignInButton'
 import AppleSignInButton from '@/components/auth/AppleSignInButton'
 import AuthDivider from '@/components/auth/AuthDivider'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
+import { LegalNotice } from '@/components/auth/LegalConsent'
 import { useGuestOnly } from '@/hooks/useGuestOnly'
 import { mapAuthError, mapAuthException } from '@/lib/authFlow'
 import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
@@ -146,6 +147,8 @@ export default function Login() {
           {t('login.signUp')}
         </Link>
       </div>
+
+      <LegalNotice />
     </AuthLayout>
   )
 }

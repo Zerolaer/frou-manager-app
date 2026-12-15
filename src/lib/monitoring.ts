@@ -1,5 +1,6 @@
 // Monitoring and logging utilities
 import { isDevelopment, isProduction } from './env'
+import { reportError } from './errorReporting'
 
 export interface LogEntry {
   timestamp: number
@@ -35,6 +36,25 @@ export const LOG_LEVELS = {
   WARN: 2,
   ERROR: 3
 } as const
+
+/** Pull an Error (or a Supabase/PostgREST error object) out of a log context. */
+function findError(context: unknown): Error | null {
+  const candidates: unknown[] = [context]
+  if (context && typeof context === 'object') {
+    const c = context as Record<string, unknown>
+    candidates.push(c.error, c.reason, c.err)
+  }
+  for (const c of candidates) {
+    if (c instanceof Error) return c
+    if (c && typeof c === 'object' && typeof (c as { message?: unknown }).message === 'string') {
+      const pg = c as { message: string; code?: unknown }
+      const e = new Error(typeof pg.code === 'string' ? `${pg.message} (${pg.code})` : pg.message)
+      e.name = 'SupabaseError'
+      return e
+    }
+  }
+  return null
+}
 
 // Logger class
 class Logger {
@@ -99,10 +119,15 @@ class Logger {
     }
   }
 
-  private async sendToExternalService(_logEntry: LogEntry) {
-    // No log sink is deployed with this app. Do not POST to /api/logs (SPA rewrite)
-    // and do not persist logs in localStorage.
-    return
+  /**
+   * Errors go to Sentry (when VITE_SENTRY_DSN is set). Only the log message and the Error
+   * itself are sent — never the rest of `context`, which can hold user content.
+   */
+  private sendToExternalService(logEntry: LogEntry) {
+    if (logEntry.level !== 'error') return
+    const err = findError(logEntry.context)
+    if (err) reportError(err, { log: logEntry.message })
+    else reportError(logEntry.message)
   }
 
   debug(message: string, context?: any) {

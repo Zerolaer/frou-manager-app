@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom'
 import { useSafeTranslation } from '@/utils/safeTranslation'
 import { getPriorityColor, getPriorityText } from '@/lib/taskHelpers'
 import { logger } from '@/lib/monitoring'
+import { insertRecurringInstances, parseLocalDate, rewindSeriesAfterPatternChange } from '@/lib/recurringInstances'
 import { Repeat, Plus } from 'lucide-react'
 import {
   registerTasksSubheaderHandler,
@@ -1861,6 +1862,8 @@ const projectColorById = React.useMemo(() => {
           throw error
         }
 
+        await rewindSeriesAfterPatternChange(task.recurring_task_id, oldRecurringTask, updateData)
+
         // Handle end date changes: create or delete tasks
         if (oldEndDate && newEndDate && newEndDate > oldEndDate) {
           // End date increased - create tasks from old end date to new end date
@@ -1916,9 +1919,7 @@ const projectColorById = React.useMemo(() => {
             })
 
             if (tasksToInsert.length > 0) {
-              const { error: insertError } = await supabase
-                .from('tasks_items')
-                .insert(tasksToInsert)
+              const { error: insertError } = await insertRecurringInstances(tasksToInsert)
 
               if (insertError) {
                 console.error('Error creating new task instances:', insertError)
@@ -1992,9 +1993,7 @@ const projectColorById = React.useMemo(() => {
             })
 
             if (tasksToInsert.length > 0) {
-              const { error: insertError } = await supabase
-                .from('tasks_items')
-                .insert(tasksToInsert)
+              const { error: insertError } = await insertRecurringInstances(tasksToInsert)
 
               if (insertError) {
                 console.error('Error creating new task instances:', insertError)
@@ -2087,9 +2086,7 @@ const projectColorById = React.useMemo(() => {
         console.log('📝 Tasks to create:', tasksToCreate.length, tasksToCreate)
 
         if (tasksToCreate.length > 0) {
-          const { data: insertedData, error: insertError } = await supabase
-            .from('tasks_items')
-            .insert(tasksToCreate)
+          const { data: insertedData, error: insertError } = await insertRecurringInstances(tasksToCreate)
             .select()
 
           if (insertError) {
@@ -2115,14 +2112,14 @@ const projectColorById = React.useMemo(() => {
     }
   }
 
-  // Function to update all recurring tasks and create missing instances
+  // Generate upcoming instances of every active series.
+  // Forward-only: starts after recurring_tasks.generated_until, so occurrences the user deleted or moved
+  // are never recreated. Inserts are upserts on (recurring_task_id, recurrence_date), so concurrent
+  // tabs/devices cannot create duplicates. See supabase/migrations/20261215130000_recurring_task_instances.sql.
   const updateAllRecurringTasks = async () => {
     if (!uid) return
 
-    console.log('🔄 Updating all recurring tasks...')
-
     try {
-      // Get all active recurring tasks
       const { data: recurringTasks, error: fetchError } = await supabase
         .from('recurring_tasks')
         .select('*')
@@ -2130,324 +2127,67 @@ const projectColorById = React.useMemo(() => {
         .eq('is_active', true)
 
       if (fetchError) {
-        console.error('Error fetching recurring tasks:', fetchError)
+        logger.error('Error fetching recurring tasks:', fetchError)
         throw fetchError
       }
-
-      if (!recurringTasks || recurringTasks.length === 0) {
-        console.log('ℹ️ No active recurring tasks found')
-        return
-      }
-
-      console.log(`📋 Found ${recurringTasks.length} active recurring tasks`)
+      if (!recurringTasks || recurringTasks.length === 0) return 0
 
       const { generateTaskInstances } = await import('@/utils/recurringUtils')
       let totalCreated = 0
 
+      const horizon = new Date()
+      horizon.setMonth(horizon.getMonth() + 6)
+      horizon.setHours(23, 59, 59, 999)
+
       for (const recurringTask of recurringTasks) {
         try {
-          // Determine start date: always start from recurring task start_date
-          // This ensures we generate ALL instances, not just ones after the last created task
-          // CRITICAL: Parse date in local timezone to avoid UTC shift
-          const startDateStr = recurringTask.start_date
-          const [year, month, day] = startDateStr.split('-').map(Number)
-          const startDate = new Date(year, month - 1, day) // month is 0-indexed
-          startDate.setHours(0, 0, 0, 0) // Normalize to start of day
-          
-          console.log(`📅 Parsed start_date: "${startDateStr}" -> ${format(startDate, 'yyyy-MM-dd')} (day=${startDate.getDate()})`)
+          const seriesStart = parseLocalDate(recurringTask.start_date)
+          const generatedUntil: string | null = recurringTask.generated_until ?? null
+          // First slot not generated yet.
+          const windowStart = generatedUntil ? parseLocalDate(generatedUntil) : null
+          if (windowStart) windowStart.setDate(windowStart.getDate() + 1)
+          const startDate = windowStart && windowStart > seriesStart ? windowStart : seriesStart
 
-          // Determine end date: use end_date if set, otherwise generate for next 6 months
-          const taskEndDate = recurringTask.end_date ? new Date(recurringTask.end_date) : null
-          const endDate = taskEndDate || (() => {
-            const future = new Date()
-            future.setMonth(future.getMonth() + 6)
-            future.setHours(23, 59, 59, 999) // End of day
-            return future
-          })()
+          const seriesEnd = recurringTask.end_date ? parseLocalDate(recurringTask.end_date) : null
+          seriesEnd?.setHours(23, 59, 59, 999)
+          const endDate = seriesEnd && seriesEnd < horizon ? seriesEnd : horizon
 
-          // Don't generate if start date is after end date
-          if (startDate > endDate) {
-            console.log(`⏭️ Skipping ${recurringTask.title}: start date after end date`)
-            continue
-          }
+          if (startDate > endDate) continue
 
-          console.log(`🔄 Generating tasks for "${recurringTask.title}" from ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`)
-
-          // Generate ALL instances from start_date to end_date
           const instances = generateTaskInstances(recurringTask, startDate, endDate)
-          
-          console.log(`📅 Generated ${instances.length} instances for "${recurringTask.title}"`)
+          if (instances.length === 0) continue
 
-          if (instances.length === 0) {
-            console.log(`ℹ️ No new instances for ${recurringTask.title}`)
+          const rows = instances.map(inst => ({
+            user_id: uid,
+            project_id: recurringTask.project_id,
+            title: recurringTask.title,
+            description: recurringTask.description || '',
+            priority: recurringTask.priority || 'normal',
+            tag: recurringTask.tag || '',
+            scheduled_time: recurringTask.scheduled_time || null,
+            date: inst.date,
+            position: 0,
+            todos: recurringTask.todos || [],
+            status: 'open',
+            recurring_task_id: recurringTask.id
+          }))
+
+          const { data: inserted, error: insertError } = await insertRecurringInstances(rows).select('id')
+          if (insertError) {
+            logger.error(`Error creating instances for recurring task ${recurringTask.id}:`, insertError)
             continue
           }
-
-          // Check which tasks already exist - check by both date AND recurring_task_id
-          const instanceDates = instances.map(inst => inst.date)
-          
-          if (instanceDates.length === 0) {
-            console.log(`ℹ️ No dates to check for ${recurringTask.title}`)
-            continue
-          }
-          
-          const { data: existingTasks, error: checkError } = await supabase
-            .from('tasks_items')
-            .select('id, date, recurring_task_id')
-            .eq('recurring_task_id', recurringTask.id)
-            .in('date', instanceDates)
-
-          if (checkError) {
-            console.error(`Error checking existing tasks for ${recurringTask.title}:`, checkError)
-            continue
-          }
-
-          // Create a set of existing date+recurring_task_id combinations
-          const existingKeys = new Set(
-            existingTasks?.map(t => `${t.date}_${t.recurring_task_id}`) || []
-          )
-          
-          console.log(`🔍 For "${recurringTask.title}": checking ${instanceDates.length} dates, found ${existingKeys.size} existing tasks`)
-          
-          const tasksToCreate = instances
-            .filter(inst => {
-              const key = `${inst.date}_${recurringTask.id}`
-              const exists = existingKeys.has(key)
-              if (exists) {
-                console.log(`⏭️ Skipping duplicate: ${inst.date} for recurring_task_id ${recurringTask.id}`)
-              }
-              return !exists
-            })
-            .map(inst => ({
-              user_id: uid,
-              project_id: recurringTask.project_id,
-              title: recurringTask.title,
-              description: recurringTask.description || '',
-              priority: recurringTask.priority || 'normal',
-              tag: recurringTask.tag || '',
-              scheduled_time: recurringTask.scheduled_time || null,
-              date: inst.date,
-              position: 0,
-              todos: recurringTask.todos || [],
-              status: 'open',
-              recurring_task_id: recurringTask.id
-            }))
-
-          if (tasksToCreate.length > 0) {
-            const datePositions = new Map<string, number>()
-            const uniqueDates = [...new Set(tasksToCreate.map((t) => t.date))]
-            for (const date of uniqueDates) {
-              const { data: lastTaskForDate } = await supabase
-                .from('tasks_items')
-                .select('position')
-                .eq('date', date)
-                .order('position', { ascending: false })
-                .limit(1)
-                .maybeSingle()
-              datePositions.set(date, lastTaskForDate?.position ?? 0)
-            }
-            for (const task of tasksToCreate) {
-              const nextPos = (datePositions.get(task.date) ?? 0) + 1
-              datePositions.set(task.date, nextPos)
-              task.position = nextPos
-            }
-
-            const { error: insertError } = await supabase
-              .from('tasks_items')
-              .insert(tasksToCreate)
-
-            if (insertError) {
-              console.error(`Error creating tasks for ${recurringTask.title}:`, insertError)
-              continue
-            }
-
-            console.log(`✅ Created ${tasksToCreate.length} tasks for "${recurringTask.title}"`)
-            totalCreated += tasksToCreate.length
-          } else {
-            console.log(`ℹ️ All instances already exist for "${recurringTask.title}"`)
-          }
+          totalCreated += inserted?.length ?? 0
         } catch (error) {
-          console.error(`Error processing recurring task ${recurringTask.id}:`, error)
+          logger.error(`Error processing recurring task ${recurringTask.id}:`, error)
           continue
         }
       }
 
-      console.log(`✅ Total: Created ${totalCreated} new task instances`)
-
-      // Remove duplicates if any were created
-      await removeDuplicateRecurringTasks()
-
-      // Reload tasks to show new instances
-      setRefreshTrigger(prev => prev + 1)
-
+      if (totalCreated > 0) setRefreshTrigger(prev => prev + 1)
       return totalCreated
     } catch (error) {
-      console.error('❌ Error updating recurring tasks:', error)
-      throw error
-    }
-  }
-
-  // Force regenerate all recurring tasks (useful for debugging or fixing missing tasks)
-  const forceRegenerateAllRecurringTasks = async () => {
-    if (!uid) return
-
-    console.log('🔄 Force regenerating all recurring tasks...')
-
-    try {
-      // Get all active recurring tasks
-      const { data: recurringTasks, error: fetchError } = await supabase
-        .from('recurring_tasks')
-        .select('*')
-        .eq('user_id', uid)
-        .eq('is_active', true)
-
-      if (fetchError) {
-        console.error('Error fetching recurring tasks:', fetchError)
-        throw fetchError
-      }
-
-      if (!recurringTasks || recurringTasks.length === 0) {
-        console.log('ℹ️ No active recurring tasks found')
-        return
-      }
-
-      console.log(`📋 Found ${recurringTasks.length} active recurring tasks`)
-
-      const { generateTaskInstances } = await import('@/utils/recurringUtils')
-      let totalCreated = 0
-
-      for (const recurringTask of recurringTasks) {
-        try {
-          // Always start from recurring task start_date
-          const startDate = new Date(recurringTask.start_date)
-          startDate.setHours(0, 0, 0, 0)
-
-          // Determine end date: use end_date if set, otherwise generate for next 6 months
-          const taskEndDate = recurringTask.end_date ? new Date(recurringTask.end_date) : null
-          const endDate = taskEndDate || (() => {
-            const future = new Date()
-            future.setMonth(future.getMonth() + 6)
-            future.setHours(23, 59, 59, 999)
-            return future
-          })()
-
-          if (startDate > endDate) {
-            console.log(`⏭️ Skipping ${recurringTask.title}: start date after end date`)
-            continue
-          }
-
-          console.log(`🔄 Generating ALL tasks for "${recurringTask.title}" from ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`)
-
-          // Generate ALL instances
-          const instances = generateTaskInstances(recurringTask, startDate, endDate)
-          
-          console.log(`📅 Generated ${instances.length} instances for "${recurringTask.title}"`)
-
-          if (instances.length === 0) {
-            console.log(`ℹ️ No instances for ${recurringTask.title}`)
-            continue
-          }
-
-          // Check which tasks already exist
-          const instanceDates = instances.map(inst => inst.date)
-          
-          if (instanceDates.length === 0) {
-            console.log(`ℹ️ No dates to check for ${recurringTask.title}`)
-            continue
-          }
-          
-          const { data: existingTasks, error: checkError } = await supabase
-            .from('tasks_items')
-            .select('id, date, recurring_task_id')
-            .eq('recurring_task_id', recurringTask.id)
-            .in('date', instanceDates)
-
-          if (checkError) {
-            console.error(`Error checking existing tasks for ${recurringTask.title}:`, checkError)
-            continue
-          }
-
-          // Create a set of existing date+recurring_task_id combinations
-          const existingKeys = new Set(
-            existingTasks?.map(t => `${t.date}_${t.recurring_task_id}`) || []
-          )
-          
-          console.log(`🔍 For "${recurringTask.title}": checking ${instanceDates.length} dates, found ${existingKeys.size} existing tasks`)
-          
-          const tasksToCreate = instances
-            .filter(inst => {
-              const key = `${inst.date}_${recurringTask.id}`
-              const exists = existingKeys.has(key)
-              if (exists) {
-                console.log(`⏭️ Skipping duplicate: ${inst.date} for recurring_task_id ${recurringTask.id}`)
-              }
-              return !exists
-            })
-            .map(inst => ({
-              user_id: uid,
-              project_id: recurringTask.project_id,
-              title: recurringTask.title,
-              description: recurringTask.description || '',
-              priority: recurringTask.priority || 'normal',
-              tag: recurringTask.tag || '',
-              scheduled_time: recurringTask.scheduled_time || null,
-              date: inst.date,
-              position: 0,
-              todos: recurringTask.todos || [],
-              status: 'open',
-              recurring_task_id: recurringTask.id
-            }))
-
-          if (tasksToCreate.length > 0) {
-            const datePositions = new Map<string, number>()
-            const uniqueDates = [...new Set(tasksToCreate.map((t) => t.date))]
-            for (const date of uniqueDates) {
-              const { data: lastTaskForDate } = await supabase
-                .from('tasks_items')
-                .select('position')
-                .eq('date', date)
-                .order('position', { ascending: false })
-                .limit(1)
-                .maybeSingle()
-              datePositions.set(date, lastTaskForDate?.position ?? 0)
-            }
-            for (const task of tasksToCreate) {
-              const nextPos = (datePositions.get(task.date) ?? 0) + 1
-              datePositions.set(task.date, nextPos)
-              task.position = nextPos
-            }
-
-            const { error: insertError } = await supabase
-              .from('tasks_items')
-              .insert(tasksToCreate)
-
-            if (insertError) {
-              console.error(`Error creating tasks for ${recurringTask.title}:`, insertError)
-              continue
-            }
-
-            console.log(`✅ Created ${tasksToCreate.length} tasks for "${recurringTask.title}"`)
-            totalCreated += tasksToCreate.length
-          } else {
-            console.log(`ℹ️ All instances already exist for "${recurringTask.title}"`)
-          }
-        } catch (error) {
-          console.error(`Error processing recurring task ${recurringTask.id}:`, error)
-          continue
-        }
-      }
-
-      console.log(`✅ Total: Created ${totalCreated} new task instances`)
-
-      // Remove duplicates if any were created
-      await removeDuplicateRecurringTasks()
-
-      // Reload tasks to show new instances
-      setRefreshTrigger(prev => prev + 1)
-
-      return totalCreated
-    } catch (error) {
-      console.error('❌ Error updating recurring tasks:', error)
+      logger.error('Error updating recurring tasks:', error)
       throw error
     }
   }
@@ -2917,9 +2657,9 @@ const projectColorById = React.useMemo(() => {
     }
   }
 
-  // Expose duplicate-cleanup helpers on window (dev / console only)
+  // Expose duplicate-cleanup helpers on window (dev / console only — they delete rows)
   React.useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined' || !import.meta.env.DEV) return
     const w = window as unknown as {
       findAndRemoveDuplicateRecurringTasks: typeof findAndRemoveDuplicateRecurringTasks
       removeDuplicateRecurringTasks: typeof removeDuplicateRecurringTasks

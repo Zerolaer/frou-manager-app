@@ -8,6 +8,10 @@ verify_jwt = true
 [functions.canvas-ai-layout]
 verify_jwt = true
 
+# Hard-deletes the calling user (auth.admin.deleteUser) — data goes with it via ON DELETE CASCADE.
+[functions.delete-account]
+verify_jwt = true
+
 # Remote MCP server: validates OAuth access tokens itself (discovery + 401 challenge must be public).
 [functions.mcp]
 verify_jwt = false
