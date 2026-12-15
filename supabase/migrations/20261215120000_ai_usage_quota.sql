@@ -4,7 +4,7 @@
 -- and is not shared between concurrent isolates. These counters live in Postgres instead:
 --   * per user, per UTC day, per feature
 --   * global, per UTC day, per feature (a hard ceiling on total spend)
--- The Edge Functions call public.ai_consume_quota() with the caller's JWT before contacting OpenAI.
+-- The Edge Functions call public.ai_consume_quota() using their server-only role and the verified caller ID before contacting OpenAI.
 -- Tables have RLS on and no policies, so they are only reachable through the function.
 
 create table if not exists public.ai_usage_daily (
@@ -28,9 +28,11 @@ revoke all on public.ai_usage_daily from anon, authenticated;
 revoke all on public.ai_usage_global_daily from anon, authenticated;
 
 -- Returns 'ok', 'user_limit', 'global_limit' or 'unauthenticated'.
--- Limits are passed by the Edge Function (configurable via secrets). A user calling this RPC directly
--- can only raise their own counter, never lower it, so that gains them nothing.
+-- Only trusted Edge Functions may supply the verified user ID and server-configured limits.
+drop function if exists public.ai_consume_quota(text, integer, integer);
+
 create or replace function public.ai_consume_quota(
+  p_user_id uuid,
   p_feature text,
   p_user_daily_limit integer,
   p_global_daily_limit integer
@@ -41,7 +43,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := auth.uid();
+  v_uid uuid := p_user_id;
   v_day date := (now() at time zone 'utc')::date;
   v_user_count integer;
   v_global_count integer;
@@ -72,8 +74,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.ai_consume_quota(text, integer, integer) from public, anon;
-grant execute on function public.ai_consume_quota(text, integer, integer) to authenticated;
+revoke execute on function public.ai_consume_quota(uuid, text, integer, integer) from public, anon, authenticated;
+grant execute on function public.ai_consume_quota(uuid, text, integer, integer) to service_role;
 
 -- Housekeeping: old rows are useless after a few days.
 create index if not exists idx_ai_usage_daily_day on public.ai_usage_daily(day);

@@ -133,7 +133,10 @@ Deno.serve(async (req) => {
       })
     }
 
-    const quota = await checkAiQuota(supabase, user.id, 'finance_chat')
+    const quotaClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+    const quota = await checkAiQuota(quotaClient, user.id, 'finance_chat')
     if (!quota.ok) {
       return new Response(JSON.stringify({ error: quota.error, code: quota.code }), {
         status: quota.status,

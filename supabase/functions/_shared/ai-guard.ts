@@ -42,8 +42,7 @@ function consumeBurst(key: string, maxPerWindow: number, windowMs: number): bool
 export type QuotaResult = { ok: true } | { ok: false; status: number; error: string; code: string }
 
 /**
- * Must be called with a Supabase client authenticated as the end user (their JWT),
- * so auth.uid() inside the RPC is that user.
+ * Use a server-only client and a user ID already verified by auth.getUser().
  */
 export async function checkAiQuota(supabase: SupabaseLike, userId: string, feature: AiFeature): Promise<QuotaResult> {
   if (!consumeBurst(`${feature}:${userId}`, 10, 60_000)) {
@@ -51,6 +50,7 @@ export async function checkAiQuota(supabase: SupabaseLike, userId: string, featu
   }
 
   const { data, error } = await supabase.rpc('ai_consume_quota', {
+    p_user_id: userId,
     p_feature: feature,
     p_user_daily_limit: envInt('AI_USER_DAILY_LIMIT', 50),
     p_global_daily_limit: envInt('AI_GLOBAL_DAILY_LIMIT', 5000),
