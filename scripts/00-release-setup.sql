@@ -1375,17 +1375,20 @@ update public.tasks_items t
 create unique index if not exists uq_tasks_items_recurrence_slot
   on public.tasks_items(recurring_task_id, recurrence_date);
 
+-- The legacy task foreign-reference column is text on some installations and uuid on others.
+-- Compare canonical IDs as text without rewriting existing columns.
 -- Backfill the generation horizon from what already exists.
 update public.recurring_tasks r
    set generated_until = s.max_slot
   from (
-    select recurring_task_id, max(recurrence_date) as max_slot
+    select recurring_task_id, user_id, max(recurrence_date) as max_slot
       from public.tasks_items
      where recurring_task_id is not null
        and recurrence_date is not null
-     group by recurring_task_id
+     group by recurring_task_id, user_id
   ) s
- where s.recurring_task_id = r.id
+ where r.id::text = s.recurring_task_id::text
+   and r.user_id = s.user_id
    and (r.generated_until is null or r.generated_until < s.max_slot);
 
 -- Keep recurrence_date in step with series membership.
@@ -1440,7 +1443,7 @@ begin
          and recurrence_date is not null
        group by recurring_task_id, user_id
     ) s
-   where r.id = s.recurring_task_id
+   where r.id::text = s.recurring_task_id::text
      and r.user_id = s.user_id
      and (r.generated_until is null or r.generated_until < s.max_slot);
   return null;
