@@ -17,6 +17,7 @@ import { setupNativeApp } from './lib/nativeAppLifecycle'
 import NativeSplashGate from './components/NativeSplashGate'
 import { AuthProvider } from './hooks/useSupabaseAuth'
 import { AppErrorBoundary } from './components/ErrorBoundaries'
+import { installStaleChunkReload } from './lib/staleChunkReload'
 
 // Default landing route — eager to avoid a second full-screen loader after auth.
 import Home from './pages/Home'
@@ -37,6 +38,7 @@ const Worklinks = lazy(routeImports.worklinks)
 const Habits = lazy(routeImports.habits)
 const Settings = lazy(routeImports.settings)
 const Storybook = lazy(routeImports.storybook)
+const NotFound = lazy(() => import('./pages/NotFound'))
 
 const withAuthSuspense = (node: React.ReactNode) => (
   <Suspense fallback={<AppLoader />}>{node}</Suspense>
@@ -196,10 +198,15 @@ const router = createBrowserRouter([
             },
           ]
         : []),
+      {
+        path: '*',
+        element: <NotFound />,
+      },
     ],
   },
 ])
 
+installStaleChunkReload()
 void initCapacitorNative()
 void setupNativeApp()
 registerServiceWorker()

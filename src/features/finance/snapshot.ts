@@ -2,6 +2,7 @@ import { toCivilDate } from '@/lib/dateUtils'
 import { supabase } from '@/lib/supabaseClient'
 import { FINANCE_TYPES, MONTHS_IN_YEAR } from '@/lib/constants'
 import { convertToEUR, initializeExchangeRates } from '@/utils/currency'
+import { fetchAllPages } from '@/lib/supabasePaging'
 import type { Cat, FinanceCurrency } from '@/types/shared'
 import {
   buildCategoryHasDirectEntries,
@@ -293,15 +294,21 @@ export async function fetchFinanceSnapshotForAI(
   const includeCells = options?.includeCells ?? true
   await initializeExchangeRates()
 
-  const entriesRes = await supabase
-    .from('finance_entries')
-    .select('id,category_id,month,amount,currency,note,included,position')
-    .eq('year', year)
-    .order('position', { ascending: true })
-
-  if (entriesRes.error) throw new Error(entriesRes.error.message)
-
-  const allEntries = (entriesRes.data ?? []) as RawEntry[]
+  // Paged: one select stops at PostgREST's 1000-row cap without any error
+  let allEntries: RawEntry[]
+  try {
+    allEntries = await fetchAllPages<RawEntry>((from, to) =>
+      supabase
+        .from('finance_entries')
+        .select('id,category_id,month,amount,currency,note,included,position')
+        .eq('year', year)
+        .order('position', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+  } catch (error) {
+    throw new Error((error as { message?: string })?.message ?? String(error))
+  }
   const entryFlags = buildCategoryHasDirectEntries(allEntries)
   const entriesByCategoryMonth = includeCells ? groupEntriesByCategoryMonth(allEntries) : {}
 

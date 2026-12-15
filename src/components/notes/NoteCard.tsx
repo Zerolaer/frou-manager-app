@@ -2,7 +2,7 @@
 import React, { useCallback, useMemo, useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Pin, Copy, Trash2 } from 'lucide-react';
-import type { Note } from '@/features/notes/types';
+import type { NoteSummary } from '@/features/notes/types';
 import { sanitizeRichTextHtml } from '@/lib/dataValidation';
 import { useModalConfirm } from '@/utils/modalConfirm';
 import { useSafeTranslation } from '@/utils/safeTranslation';
@@ -14,12 +14,12 @@ type Folder = {
 };
 
 type Props = {
-  note: Note;
+  note: NoteSummary;
   folder?: Folder | null;
-  onEdit: (note: Note) => void;
-  onTogglePin: (note: Note) => void;
-  onDuplicate?: (note: Note) => void;
-  onDelete?: (note: Note) => void;
+  onEdit: (note: NoteSummary) => void;
+  onTogglePin: (note: NoteSummary) => void;
+  onDuplicate?: (note: NoteSummary) => void;
+  onDelete?: (note: NoteSummary) => void;
 };
 
 const NoteCard = ({ note, folder, onEdit, onTogglePin, onDuplicate, onDelete }: Props) => {
@@ -28,13 +28,14 @@ const NoteCard = ({ note, folder, onEdit, onTogglePin, onDuplicate, onDelete }: 
   
   // Strip HTML tags for preview
   const preview = useMemo(() => {
-    const content = note.content ?? '';
+    // The list loads only a preview; notes saved in this session have their full text
+    const content = note.content ?? note.content_preview ?? '';
     const sanitized = sanitizeRichTextHtml(content);
     const temp = document.createElement('div');
     temp.innerHTML = sanitized;
     const text = temp.textContent || temp.innerText || '';
     return text.slice(0, 100);
-  }, [note.content]);
+  }, [note.content, note.content_preview]);
   
   const handleEdit = useCallback(() => {
     onEdit(note);

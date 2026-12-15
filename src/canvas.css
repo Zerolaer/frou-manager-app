@@ -1135,6 +1135,31 @@ body.canvas-mode #app-content-body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
+}
+
+/* Board could not be saved after several retries */
+.canvas-save-status {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.canvas-save-status.is-error {
+  background: #dc2626;
+  color: #fff;
+}
+.canvas-save-status button {
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .canvas-project-empty {

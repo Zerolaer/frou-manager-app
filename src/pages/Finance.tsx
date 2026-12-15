@@ -19,15 +19,18 @@ import { LazyComponent, LazyFinanceRow } from '@/components/ui/LazyComponent'
 import { FinanceRowSkeleton } from '@/components/ui/LoadingStates'
 import CellEditor from '@/components/CellEditor'
 import type { Cat, CtxCat, CellCtx, EntryLite, FinanceCellCtx } from '@/types/shared'
-import { clampToViewport, computeDescendantSums, canAddSubcategory, buildCategoryHasDirectEntries, toFinanceCacheCat, buildChildrenMap, applyCollapse } from '@/features/finance/utils'
+import { clampToViewport, computeDescendantSums, canAddSubcategory, toFinanceCacheCat, buildChildrenMap, applyCollapse } from '@/features/finance/utils'
 import { months, monthCount, isCurrentYear as isCurrentYearUtil } from '@/features/finance/utils'
 import { formatCurrencyEUR } from '@/lib/format'
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth'
-import { exportToJSON, exportToCSV, downloadFile, parseJSONImport } from '@/lib/financeExport'
+import { exportToJSON, exportToCSV, downloadFile } from '@/lib/financeExport'
 import { useFinanceCache } from '@/hooks/useFinanceCache'
 import { useMobileDetection } from '@/hooks/useMobileDetection'
 import { logger } from '@/lib/monitoring'
+import { notifyError } from '@/lib/notify'
 import { convertToEUR, initializeExchangeRates } from '@/utils/currency'
+import { buildFinanceCategoryRows, fetchFinanceEntriesForYear, type FinanceCategoryRow, type FinanceEntryRow } from '@/features/finance/yearData'
+import { replaceFinanceCellEntries } from '@/features/finance/cellApi'
 import { useModalConfirm } from '@/utils/modalConfirm'
 import { registerFinanceSubheaderHandler } from '@/lib/financeSubheaderBridge'
 import { 
@@ -180,9 +183,6 @@ export default function Finance(){
       case 'export':
         handleExport()
         break
-      case 'import':
-        handleImport()
-        break
       default:
         // Unknown action
     }
@@ -204,6 +204,23 @@ export default function Finance(){
     window.dispatchEvent(new CustomEvent('finance-year-changed', { detail: year }))
   }, [year])
 
+  // Last loaded rows, kept so totals can be recomputed when fresh exchange rates arrive
+  const loadedDataRef = useRef<{ year: number; cats: FinanceCategoryRow[]; entries: FinanceEntryRow[] } | null>(null)
+
+  const applyFinanceData = (forYear: number, cats: FinanceCategoryRow[], entries: FinanceEntryRow[]) => {
+    const { income, expense } = buildFinanceCategoryRows(cats, entries)
+    setIncomeRaw(income)
+    setExpenseRaw(expense)
+    dataReadyRef.current = true
+    setLoading(false)
+    if (userId) {
+      writeCache(userId, forYear, {
+        income: income.map(toFinanceCacheCat),
+        expense: expense.map(toFinanceCacheCat),
+      })
+    }
+  }
+
   // Function to load financial data
   const reloadFinanceData = async (signal?: AbortSignal) => {
     if (!userId) return
@@ -211,56 +228,35 @@ export default function Finance(){
     if (!dataReadyRef.current) {
       setLoading(true)
     }
-    
+
+    const forYear = year
+    // Rates load alongside the data: totals use the last known rates now and are recomputed
+    // if today's rates turn out different, so a slow or dead rates API never holds the page.
+    const ratesChanged = initializeExchangeRates()
+
     try {
-      // Initialize exchange rates before loading data
-      await initializeExchangeRates()
-      
-      const [catsRes, entriesRes] = await Promise.all([
+      const [catsRes, entries] = await Promise.all([
         supabase.from('finance_categories').select('id,name,type,parent_id').order('created_at', { ascending: true }),
-        supabase.from('finance_entries').select('category_id,month,amount,currency,included').eq('year', year),
+        fetchFinanceEntriesForYear(forYear),
       ])
-      
+
       if (signal?.aborted) return
-      
-      if (catsRes.error || entriesRes.error) { 
-        logger.error('Error loading financial data:', catsRes.error || entriesRes.error); 
-        setLoading(false); 
-        return 
-      }
-      
-      const cats = catsRes.data || []
-      const entries = entriesRes.data || []
-      const byId: Record<string, number[]> = {}
-      const entryFlags = buildCategoryHasDirectEntries(entries)
-      
-      for (const c of cats) byId[c.id] = Array(MONTHS_IN_YEAR).fill(0)
-      for (const e of entries) {
-        if (!e.included) continue
-        const i = Math.min(11, Math.max(0, (e.month as number) - 1))
-        const id = e.category_id as string
-        if (!byId[id]) byId[id] = Array(MONTHS_IN_YEAR).fill(0)
-        // Convert to EUR before adding
-        const currency = (e.currency || 'EUR') as 'EUR' | 'USD' | 'GEL'
-        const amountInEUR = convertToEUR(Number(e.amount) || 0, currency)
-        byId[id][i] += amountInEUR
-      }
-      
-      const income = cats.filter((c)=>c.type===FINANCE_TYPES.INCOME).map((c)=>({ id:c.id, name:c.name, type: 'income' as const, parent_id:c.parent_id, values: byId[c.id] || Array(MONTHS_IN_YEAR).fill(0), hasDirectEntries: !!entryFlags[c.id] }))
-      const expense = cats.filter((c)=>c.type===FINANCE_TYPES.EXPENSE).map((c)=>({ id:c.id, name:c.name, type: 'expense' as const, parent_id:c.parent_id, values: byId[c.id] || Array(MONTHS_IN_YEAR).fill(0), hasDirectEntries: !!entryFlags[c.id] }))
-      
-      if (!signal?.aborted) {
-        setIncomeRaw(income)
-        setExpenseRaw(expense)
-        dataReadyRef.current = true
+
+      if (catsRes.error) {
+        logger.error('Error loading financial data:', catsRes.error)
         setLoading(false)
-        
-        // Update cache
-        writeCache(userId, year, {
-          income: income.map(toFinanceCacheCat),
-          expense: expense.map(toFinanceCacheCat),
-        })
+        return
       }
+
+      const cats = (catsRes.data || []) as FinanceCategoryRow[]
+      loadedDataRef.current = { year: forYear, cats, entries }
+      applyFinanceData(forYear, cats, entries)
+
+      ratesChanged.then((changed) => {
+        const loaded = loadedDataRef.current
+        if (!changed || signal?.aborted || !loaded || loaded.year !== forYear) return
+        applyFinanceData(forYear, loaded.cats, loaded.entries)
+      })
     } catch (error) {
       if (!signal?.aborted) {
         logger.error('Error loading financial data:', error)
@@ -511,28 +507,17 @@ export default function Finance(){
   async function pasteCell(){
     if (!cellCtx || !cellClipboard || !cellClipboard.length || !userId) return
     const { catId, type, month } = cellCtx
-    const where = { category_id: catId, year, month: month+1 }
     
     try {
-      // Delete existing entries
-      await supabase.from('finance_entries').delete().match(where)
-      
-      // Insert new entries
-      const rows = cellClipboard.map((e, idx) => ({ 
-        category_id: catId, 
-        year, 
-        month: month+1, 
-        user_id: userId, 
-        amount: e.amount, 
+      // One transaction on the server: the cell is either fully replaced or left untouched
+      const rows = cellClipboard.map((e) => ({
+        amount: e.amount,
         currency: e.currency || 'EUR',
-        note: e.note, 
-        included: e.included, 
-        position: idx 
+        note: e.note,
+        included: e.included,
       }))
-      
-      const { error } = await supabase.from('finance_entries').insert(rows)
-      if (error) throw error
-      
+      await replaceFinanceCellEntries({ categoryId: catId, year, month: month + 1, entries: rows })
+
       // Update local state (displayed totals are EUR-converted)
       const sum = rows.filter(r => r.included).reduce((s, r) => {
         const cur = (r.currency || 'EUR') as 'EUR' | 'USD' | 'GEL'
@@ -557,6 +542,7 @@ export default function Finance(){
       logger.debug('Data pasted successfully')
     } catch (error) {
       logger.error('Error pasting data:', error)
+      notifyError(t('finance.pasteFailed'))
     }
     
     setCellCtxOpen(false); setCtxCellHighlight(null)
@@ -582,55 +568,6 @@ export default function Finance(){
       downloadFile(csvData, `finance-${year}-${timestamp}.csv`, 'text/csv')
       console.log('Exported to CSV')
     }
-  }
-
-  // Import functionality
-  function handleImport() {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = '.json'
-    
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0]
-      if (!file) return
-      
-      try {
-        const text = await file.text()
-        const data = parseJSONImport(text)
-        
-        if (!data) {
-          console.error('Invalid import file format')
-          return
-        }
-        
-        // Confirm import
-        const importConfirm = await confirm(
-          t('finance.confirmImport', { year: data.year }),
-          t('finance.importData')
-        )
-        
-        if (!importConfirm) return
-        
-        // Apply imported data
-        setIncomeRaw(data.income)
-        setExpenseRaw(data.expense)
-        setYear(data.year)
-        
-        // Save to cache
-        if (userId) {
-          writeCache(userId, data.year, {
-            income: data.income.map(toFinanceCacheCat),
-            expense: data.expense.map(toFinanceCacheCat)
-          })
-        }
-        
-        console.log('Data imported successfully')
-      } catch (error) {
-        console.error('Import failed:', error)
-      }
-    }
-    
-    input.click()
   }
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import { useSafeTranslation } from '@/utils/safeTranslation';
 import WidgetHeader from './WidgetHeader';
 import { logger } from '@/lib/monitoring'
 import { convertToEUR, initializeExchangeRates } from '@/utils/currency'
+import { fetchFinanceEntriesForYear } from '@/features/finance/yearData'
 import { Skeleton } from '@/components/ui/Skeleton';
 
 interface BudgetData {
@@ -50,8 +51,8 @@ const BudgetWidget = () => {
     try {
       setLoading(true);
       
-      // Initialize exchange rates before loading data
-      await initializeExchangeRates();
+      // Rates load alongside the data; totals are recomputed if today's rates differ
+      const ratesChanged = initializeExchangeRates();
       
       const now = new Date();
       const currentMonth = now.getMonth(); // 0-11 for array indexing
@@ -60,14 +61,16 @@ const BudgetWidget = () => {
       const previousYear = currentMonth === 0 ? currentYear - 1 : currentYear;
 
       // Load data for current and previous year
-      const [catsRes, currentEntriesRes, previousEntriesRes] = await Promise.all([
+      // Paged: a plain select stops at PostgREST's 1000-row cap and the totals come out wrong
+      const [catsRes, currentEntries, previousEntries] = await Promise.all([
         supabase.from('finance_categories').select('id,name,type,parent_id').order('created_at', { ascending: true }),
-        supabase.from('finance_entries').select('category_id,month,amount,currency,included').eq('year', currentYear),
-        supabase.from('finance_entries').select('category_id,month,amount,currency,included').eq('year', previousYear),
+        fetchFinanceEntriesForYear(currentYear),
+        previousYear === currentYear ? Promise.resolve(null) : fetchFinanceEntriesForYear(previousYear),
       ]);
+      ratesChanged.then((changed) => { if (changed) loadBudgetData(); });
       
-      if (catsRes.error || currentEntriesRes.error || previousEntriesRes.error) { 
-        logger.error('Error loading data:', catsRes.error || currentEntriesRes.error || previousEntriesRes.error);
+      if (catsRes.error) { 
+        logger.error('Error loading data:', catsRes.error);
         setBudget({
           balance: 0, earned: 0, spent: 0,
           previousBalance: 0, previousEarned: 0, previousSpent: 0,
@@ -77,8 +80,7 @@ const BudgetWidget = () => {
       }
       
       const cats = catsRes.data || [];
-      const currentEntries = currentEntriesRes.data || [];
-      const previousEntries = previousEntriesRes.data || [];
+
       
       // Function to process data
       const processEntries = (entries: any[], year: number) => {
@@ -118,7 +120,7 @@ const BudgetWidget = () => {
       };
 
       const currentData = processEntries(currentEntries, currentYear);
-      const previousData = processEntries(previousEntries, previousYear);
+      const previousData = processEntries(previousEntries ?? currentEntries, previousYear);
 
       // Calculate totals for current month
       const totalIncome = currentData.income.reduce((s, c) => s + (c.values?.[currentMonth] ?? 0), 0);

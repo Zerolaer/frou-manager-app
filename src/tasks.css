@@ -926,6 +926,13 @@
   transition: border-color .14s ease, color .14s ease;
 }
 .kanban-col__empty:hover { border-color: #000; color: #000; }
+.kanban-col__footnote {
+  margin: 4px 2px 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #9ca3af;
+  text-align: center;
+}
 
 .kanban-card { min-height: 0; }
 .kanban-card.is-placeholder {

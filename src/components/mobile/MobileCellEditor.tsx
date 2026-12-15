@@ -169,7 +169,8 @@ export default function MobileCellEditor({
     }
     const gen = ++loadGen.current
     setLoading(true)
-    await initializeExchangeRates()
+    // Rates load in parallel with the entries (bounded by the rates fetch timeout)
+    const ratesReady = initializeExchangeRates()
     const { data, error } = await supabase
       .from('finance_entries')
       .select('id, amount, currency, note, included, position, created_at')
@@ -195,6 +196,10 @@ export default function MobileCellEditor({
     }))
     setItems(list)
     setLoading(false)
+    // Fresh rates arrived after the list: recompute the EUR sums
+    ratesReady.then((changed) => {
+      if (changed && gen === loadGen.current) setItems((prev) => [...prev])
+    })
   }
 
   useEffect(() => {

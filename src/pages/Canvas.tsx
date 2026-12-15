@@ -10,6 +10,7 @@ import * as canvasApi from '@/features/canvas/api'
 import type { CanvasProjectSummary } from '@/features/canvas/api'
 import type { CanvasBoardState, CanvasProjectRow } from '@/features/canvas/types'
 import { normalizeBoardState } from '@/features/canvas/types'
+import { nextPersistRetryDelay } from '@/features/canvas/persistence'
 import { logger } from '@/lib/monitoring'
 import '@/canvas.css'
 
@@ -24,6 +25,14 @@ function readProjectsPanelOpen(): boolean {
     /* ignore */
   }
   return true
+}
+
+type PersistEntry = {
+  inFlight: boolean
+  pendingState: CanvasBoardState | null
+  /** Failed attempts in a row for this board. */
+  failures: number
+  retryTimer: number | null
 }
 
 function CanvasProjectsShell() {
@@ -47,15 +56,18 @@ function CanvasProjectsShell() {
   const skipRenameCommitRef = useRef(false)
   const renamingIdRef = useRef<string | null>(null)
   const latestBoardRef = useRef<Map<string, CanvasBoardState>>(new Map())
-  const persistQueueRef = useRef<
-    Map<
-      string,
-      {
-        inFlight: boolean
-        pendingState: CanvasBoardState | null
-      }
-    >
-  >(new Map())
+  const persistQueueRef = useRef<Map<string, PersistEntry>>(new Map())
+  /** Per board: absent = saved, 'saving' = in flight or retrying, 'error' = gave up retrying. */
+  const [saveStatus, setSaveStatus] = useState<Record<string, 'saving' | 'error'>>({})
+  const setStatus = useCallback((id: string, status: 'saving' | 'error' | null) => {
+    setSaveStatus((prev) => {
+      if ((prev[id] ?? null) === status) return prev
+      const next = { ...prev }
+      if (status) next[id] = status
+      else delete next[id]
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     try {
@@ -150,32 +162,51 @@ function CanvasProjectsShell() {
     }
   }
 
+  // One save per board at a time; only the newest snapshot is kept. A failed save is retried a
+  // few times with growing delays, then the board shows "not saved" until the next edit, the
+  // Retry button or the browser coming back online.
   const flushPersistQueue = useCallback(async (projectId: string) => {
     const entry = persistQueueRef.current.get(projectId)
     if (!entry || entry.inFlight || !entry.pendingState) return
+    if (entry.retryTimer !== null) {
+      window.clearTimeout(entry.retryTimer)
+      entry.retryTimer = null
+    }
 
     const stateToSave = entry.pendingState
     entry.pendingState = null
     entry.inFlight = true
+    setStatus(projectId, 'saving')
 
+    let failed = false
     try {
       await canvasApi.updateCanvasProjectBoard(projectId, stateToSave)
+      entry.failures = 0
     } catch (e) {
+      failed = true
+      entry.failures += 1
       logger.error('canvas persist', e)
-      // Не теряем последний снапшот при сетевой ошибке: оставляем его в очереди.
-      if (!entry.pendingState) {
-        entry.pendingState = stateToSave
-      }
-      window.setTimeout(() => {
-        void flushPersistQueue(projectId)
-      }, 1500)
+      // Keep the snapshot unless a newer one arrived meanwhile
+      if (!entry.pendingState) entry.pendingState = stateToSave
     } finally {
       entry.inFlight = false
-      if (entry.pendingState) {
-        void flushPersistQueue(projectId)
-      }
     }
-  }, [])
+
+    if (!failed) {
+      if (entry.pendingState) void flushPersistQueue(projectId)
+      else setStatus(projectId, null)
+      return
+    }
+    const delay = nextPersistRetryDelay(entry.failures)
+    if (delay === null) {
+      setStatus(projectId, 'error')
+      return
+    }
+    entry.retryTimer = window.setTimeout(() => {
+      entry.retryTimer = null
+      void flushPersistQueue(projectId)
+    }, delay)
+  }, [setStatus])
 
   const handlePersistBoard = useCallback(
     (id: string, state: CanvasBoardState) => {
@@ -184,13 +215,48 @@ function CanvasProjectsShell() {
         prev?.id === id ? { ...prev, board_state: state } : prev
       )
       const queue = persistQueueRef.current
-      const entry = queue.get(id) ?? { inFlight: false, pendingState: null }
+      const entry = queue.get(id) ?? { inFlight: false, pendingState: null, failures: 0, retryTimer: null }
       entry.pendingState = state
       queue.set(id, entry)
+      // While a retry is scheduled, the new snapshot rides along with it
+      if (entry.retryTimer === null) void flushPersistQueue(id)
+    },
+    [flushPersistQueue]
+  )
+
+  const retryPersist = useCallback(
+    (id: string) => {
+      const entry = persistQueueRef.current.get(id)
+      if (!entry) return
+      entry.failures = 0
       void flushPersistQueue(id)
     },
     [flushPersistQueue]
   )
+
+  // Back online: try every board that still has unsaved changes
+  useEffect(() => {
+    const onOnline = () => {
+      for (const id of persistQueueRef.current.keys()) retryPersist(id)
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [retryPersist])
+
+  // Warn before closing the tab while a board has changes the server doesn't have yet
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      for (const entry of persistQueueRef.current.values()) {
+        if (entry.inFlight || entry.pendingState) {
+          e.preventDefault()
+          e.returnValue = ''
+          return
+        }
+      }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
 
   const handleDeleteProject = async (id: string) => {
     const ok = await confirm(
@@ -420,6 +486,14 @@ function CanvasProjectsShell() {
           <div className="canvas-project-loading">{t('canvas.loadingBoard')}</div>
         ) : activeProject && projectId ? (
           <div className="canvas-project-board-wrap">
+            {saveStatus[activeProject.id] === 'error' && (
+              <div className="canvas-save-status is-error" role="alert">
+                <span>{t('canvas.notSaved')}</span>
+                <button type="button" onClick={() => retryPersist(activeProject.id)}>
+                  {t('canvas.retrySave')}
+                </button>
+              </div>
+            )}
             <CanvasBoard
               key={activeProject.id}
               projectId={activeProject.id}

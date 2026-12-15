@@ -1,7 +1,8 @@
 import { logger } from '@/lib/monitoring'
 import React, { Component, ErrorInfo, ReactNode, useState, useEffect, useCallback } from 'react'
 import { AccessibleButton } from './AccessibleComponents'
-import { ARIA_LABELS } from '@/lib/accessibility'
+import { useSafeTranslation } from '@/utils/safeTranslation'
+import { isChunkLoadError, tryReloadForStaleChunk } from '@/lib/staleChunkReload'
 import { isDevelopment } from '../lib/env'
 
 interface PageErrorBoundaryState {
@@ -13,14 +14,71 @@ interface PageErrorBoundaryState {
 
 interface PageErrorBoundaryProps {
   children: ReactNode
+  /** Used in logs only; the fallback text is translated. */
   pageName: string
   fallback?: ReactNode
   onError?: (error: Error, errorInfo: ErrorInfo) => void
   maxRetries?: number
+  /** When this changes (e.g. the route), a shown error is cleared and children render again. */
+  resetKey?: unknown
+}
+
+/** Translated fallback for a crashed page; never blanks the whole app. */
+function PageErrorFallback({
+  error,
+  onRetry,
+}: {
+  error?: Error
+  onRetry: () => void
+}) {
+  const { t } = useSafeTranslation()
+  const chunkError = isChunkLoadError(error)
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center p-4" role="alert">
+      <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6">
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-red-600">
+            {chunkError ? t('errorBoundary.updateTitle') : t('errorBoundary.title')}
+          </h2>
+          <p className="text-sm text-gray-600">
+            {chunkError ? t('errorBoundary.updateText') : t('errorBoundary.text')}
+          </p>
+        </div>
+
+        {isDevelopment() && error && (
+          <details className="mb-4">
+            <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
+              {t('errorBoundary.details')}
+            </summary>
+            <pre className="mt-2 p-3 bg-gray-100 rounded text-xs overflow-auto">
+              {error.message}
+              {error.stack && `\n\n${error.stack}`}
+            </pre>
+          </details>
+        )}
+
+        <div className="flex gap-2">
+          {!chunkError && (
+            <AccessibleButton variant="primary" size="sm" onClick={onRetry} ariaLabel={t('errorBoundary.retry')}>
+              {t('errorBoundary.retry')}
+            </AccessibleButton>
+          )}
+          <AccessibleButton
+            variant={chunkError ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => window.location.reload()}
+            ariaLabel={t('errorBoundary.reload')}
+          >
+            {t('errorBoundary.reload')}
+          </AccessibleButton>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErrorBoundaryState> {
-  private retryTimeoutId: NodeJS.Timeout | null = null
+  private retryTimeoutId: ReturnType<typeof setTimeout> | null = null
 
   constructor(props: PageErrorBoundaryProps) {
     super(props)
@@ -35,10 +93,10 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
     const { pageName, onError, maxRetries = 0 } = this.props
     const { retryCount } = this.state
 
-    // Log error
+    // A lazy chunk of an older build is gone after a deploy: reload once to get the new one
+    if (isChunkLoadError(error) && tryReloadForStaleChunk()) return
+
     logger.error(`Error in ${pageName}:`, { error, errorInfo })
-    
-    // Call custom error handler
     onError?.(error, errorInfo)
 
     // Auto-retry logic
@@ -51,6 +109,12 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
           retryCount: prevState.retryCount + 1
         }))
       }, Math.pow(2, retryCount) * 1000) // Exponential backoff
+    }
+  }
+
+  componentDidUpdate(prevProps: PageErrorBoundaryProps) {
+    if (this.state.hasError && !Object.is(prevProps.resetKey, this.props.resetKey)) {
+      this.handleReset()
     }
   }
 
@@ -80,82 +144,23 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
 
   render() {
     if (this.state.hasError) {
-      const { pageName, fallback } = this.props
-      const { error, retryCount } = this.state
-
-      if (fallback) {
-        return fallback
-      }
-
-      return (
-        <div className="min-h-screen flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="text-red-500 text-2xl">⚠️</div>
-              <div>
-                <h2 className="text-lg font-semibold text-red-600">
-                  Ошибка в {pageName}
-                </h2>
-                <p className="text-sm text-gray-600">
-                  Произошла неожиданная ошибка. Попробуйте обновить страницу.
-                </p>
-              </div>
-            </div>
-
-            {isDevelopment() && error && (
-              <details className="mb-4">
-                <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
-                  Детали ошибки (только в режиме разработки)
-                </summary>
-                <pre className="mt-2 p-3 bg-gray-100 rounded text-xs overflow-auto">
-                  {error.message}
-                  {error.stack && `\n\n${error.stack}`}
-                </pre>
-              </details>
-            )}
-
-            <div className="flex gap-2">
-              <AccessibleButton
-                variant="primary"
-                size="sm"
-                onClick={this.handleRetry}
-                ariaLabel={`Попробовать снова (попытка ${retryCount + 1})`}
-              >
-                Попробовать снова
-              </AccessibleButton>
-              
-              <AccessibleButton
-                variant="secondary"
-                size="sm"
-                onClick={this.handleReset}
-                ariaLabel="Сбросить и начать заново"
-              >
-                Сбросить
-              </AccessibleButton>
-              
-              <AccessibleButton
-                variant="ghost"
-                size="sm"
-                onClick={() => window.location.reload()}
-                ariaLabel="Обновить страницу"
-              >
-                Обновить страницу
-              </AccessibleButton>
-            </div>
-
-            {retryCount > 0 && (
-              <p className="text-xs text-gray-500 mt-3">
-                Попытка {retryCount} из 3
-              </p>
-            )}
-          </div>
-        </div>
-      )
+      if (this.props.fallback) return this.props.fallback
+      return <PageErrorFallback error={this.state.error} onRetry={this.handleRetry} />
     }
 
     return this.props.children
   }
 }
+
+/**
+ * Wraps the routed page: a crash shows the fallback inside the app shell (header and navigation
+ * keep working) and is cleared when the user navigates to another path.
+ */
+export const RouteErrorBoundary: React.FC<{ pathname: string; children: ReactNode }> = ({ pathname, children }) => (
+  <PageErrorBoundary pageName={`route ${pathname}`} resetKey={pathname}>
+    {children}
+  </PageErrorBoundary>
+)
 
 // Async Error Boundary for handling async errors
 interface AsyncErrorBoundaryProps {
@@ -292,7 +297,7 @@ export const FeatureErrorBoundary: React.FC<FeatureErrorBoundaryProps> = ({
 export const AppErrorBoundary: React.FC<{ children: ReactNode }> = ({ children }) => {
   return (
     <PageErrorBoundary
-      pageName="Приложение"
+      pageName="App"
       maxRetries={0}
       onError={(error, errorInfo) => {
         logger.error('App error:', { error, errorInfo })
