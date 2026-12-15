@@ -1395,6 +1395,14 @@ language plpgsql
 set search_path = ''
 as $$
 begin
+  if tg_op = 'UPDATE' then
+    -- The slot is maintained by this trigger, not editable through the task API.
+    -- A normal date-only move never invokes this trigger.
+    if auth.uid() is not null
+       and new.recurrence_date is distinct from old.recurrence_date then
+      raise exception 'The recurrence slot cannot be edited directly' using errcode = '42501';
+    end if;
+  end if;
   if new.recurring_task_id is null then
     new.recurrence_date := null;
   elsif tg_op = 'INSERT' then
@@ -1411,7 +1419,7 @@ $$;
 
 drop trigger if exists trg_tasks_items_set_recurrence_date on public.tasks_items;
 create trigger trg_tasks_items_set_recurrence_date
-  before insert or update of recurring_task_id on public.tasks_items
+  before insert or update of recurring_task_id, recurrence_date on public.tasks_items
   for each row execute function public.tasks_items_set_recurrence_date();
 
 -- Advance generated_until to the latest slot inserted, in one statement-level pass.
