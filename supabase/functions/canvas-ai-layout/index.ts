@@ -1,5 +1,5 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.89.0'
+import { checkAiQuota, fetchOpenAI, isTimeoutError } from '../_shared/ai-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -19,8 +19,6 @@ const MAX_REPLY = 2000
 const MAX_PROJECT_NAME = 120
 const MAX_ID = 64
 
-const rateBuckets = new Map<string, number[]>()
-
 function sanitizeMessages(input: unknown): ChatMessage[] {
   if (!Array.isArray(input)) return []
   const out: ChatMessage[] = []
@@ -34,19 +32,6 @@ function sanitizeMessages(input: unknown): ChatMessage[] {
     if (out.length >= MAX_MESSAGES) break
   }
   return out
-}
-
-function consumeRateLimit(userId: string, maxPerWindow = 20, windowMs = 10 * 60 * 1000): boolean {
-  const now = Date.now()
-  const prev = rateBuckets.get(userId) ?? []
-  const recent = prev.filter((t) => now - t < windowMs)
-  if (recent.length >= maxPerWindow) {
-    rateBuckets.set(userId, recent)
-    return false
-  }
-  recent.push(now)
-  rateBuckets.set(userId, recent)
-  return true
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -262,7 +247,7 @@ CONTENT
 - reply: 1–2 sentences describing the map. Do not claim you built a working site.`
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -295,18 +280,9 @@ serve(async (req) => {
       })
     }
 
-    if (!consumeRateLimit(user.id)) {
-      return new Response(JSON.stringify({ error: 'Too many AI requests' }), {
-        status: 429,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
     if (!openaiKey) {
       return new Response(
-        JSON.stringify({
-          error: 'OPENAI_API_KEY is not configured. Set it in Supabase Edge Function secrets.',
-        }),
+        JSON.stringify({ error: 'AI is not configured on the server.' }),
         { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
@@ -328,21 +304,25 @@ serve(async (req) => {
       })
     }
 
+    const quota = await checkAiQuota(supabase, user.id, 'canvas_layout')
+    if (!quota.ok) {
+      return new Response(JSON.stringify({ error: quota.error, code: quota.code }), {
+        status: quota.status,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
     const model = Deno.env.get('OPENAI_MODEL') || 'gpt-4o-mini'
-    const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${openaiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const openaiRes = await fetchOpenAI(
+      {
         model,
         messages: [{ role: 'system', content: buildSystemPrompt() }, ...messages],
         temperature: 0.4,
         max_tokens: 8000,
         response_format: { type: 'json_object' },
-      }),
-    })
+      },
+      openaiKey
+    )
 
     if (!openaiRes.ok) {
       const errText = await openaiRes.text()
@@ -383,9 +363,10 @@ serve(async (req) => {
     })
   } catch (err) {
     console.error('canvas-ai-layout error:', err)
+    const timedOut = isTimeoutError(err)
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Internal error' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      JSON.stringify({ error: timedOut ? 'AI took too long to respond. Please try again.' : 'Internal error' }),
+      { status: timedOut ? 504 : 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   }
 })

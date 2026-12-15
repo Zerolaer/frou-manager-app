@@ -13,6 +13,7 @@ import { authRedirectUrl, mapAuthError, mapAuthException } from '@/lib/authFlow'
 import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 import { MIN_PASSWORD_LENGTH } from '@/lib/passwordPolicy'
+import { LegalConsentCheckbox } from '@/components/auth/LegalConsent'
 
 export default function Signup() {
   const { t } = useSafeTranslation()
@@ -24,6 +25,7 @@ export default function Signup() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const [accepted, setAccepted] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -36,6 +38,10 @@ export default function Signup() {
     }
     if (password !== confirmPassword) {
       setError(t('auth.passwordsDoNotMatch'))
+      return
+    }
+    if (!accepted) {
+      setError(t('legal.mustAccept') || 'Please accept the Terms of Use and Privacy Policy.')
       return
     }
 
@@ -82,9 +88,11 @@ export default function Signup() {
         </p>
       </div>
 
+      <LegalConsentCheckbox checked={accepted} onChange={setAccepted} />
+
       <div className="flex flex-col xs:flex-row gap-2 sm:gap-3 md:gap-4 mb-4 sm:mb-5 md:mb-6">
-        <GoogleSignInButton onError={setError} disabled={loading} />
-        <AppleSignInButton onError={setError} disabled={loading} />
+        <GoogleSignInButton onError={setError} disabled={loading || !accepted} />
+        <AppleSignInButton onError={setError} disabled={loading || !accepted} />
       </div>
 
       <AuthDivider />

@@ -1,3 +1,4 @@
+import { setErrorReportingUser } from './errorReporting'
 import { logger } from '@/lib/monitoring'
 import { supabase } from './supabaseClient'
 
@@ -5,10 +6,12 @@ let cachedUserId: string | null = null
 
 export function setCachedUserId(id: string | null) {
   cachedUserId = id
+  setErrorReportingUser(id)
 }
 
 export function clearCachedUserId() {
   cachedUserId = null
+  setErrorReportingUser(null)
 }
 
 export async function getUserId(): Promise<string | null> {

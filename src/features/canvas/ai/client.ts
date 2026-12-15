@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient'
+import { describeAiInvokeError } from '@/lib/edgeFunctionError'
 import type { ChatRoleMessage } from '@/features/finance/ai/sanitizeChat'
 import type { CanvasAiLayout } from './schema'
 import { parseCanvasAiLayout } from './schema'
@@ -123,7 +124,11 @@ async function sendViaSupabaseEdge(
   })
 
   if (error) {
-    return { reply: '', layout: null, error: formatEdgeInvokeError(error.message) }
+    return {
+      reply: '',
+      layout: null,
+      error: await describeAiInvokeError(error, formatEdgeInvokeError(undefined)),
+    }
   }
   if (data == null) {
     return { reply: '', layout: null, error: 'Empty response from AI service' }

@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabaseClient'
 import { logger } from '@/lib/monitoring'
+import { insertRecurringInstances, rewindSeriesAfterPatternChange } from '@/lib/recurringInstances'
 import type { TaskItem } from '@/types/shared'
 import type { RecurringTaskSettings } from '@/types/recurring'
 
@@ -59,6 +60,8 @@ export async function updateRecurringTaskSettings(
       throw error
     }
 
+    await rewindSeriesAfterPatternChange(task.recurring_task_id, oldRecurringTask, updateData)
+
     const { generateRecurringTaskInstances } = await import('@/utils/recurringUtils')
 
     if (oldEndDate && newEndDate && newEndDate > oldEndDate) {
@@ -108,7 +111,7 @@ export async function updateRecurringTaskSettings(
         })
 
         if (tasksToInsert.length > 0) {
-          const { error: insertError } = await supabase.from('tasks_items').insert(tasksToInsert)
+          const { error: insertError } = await insertRecurringInstances(tasksToInsert)
           if (insertError) throw insertError
         }
       }
@@ -166,7 +169,7 @@ export async function updateRecurringTaskSettings(
         })
 
         if (tasksToInsert.length > 0) {
-          const { error: insertError } = await supabase.from('tasks_items').insert(tasksToInsert)
+          const { error: insertError } = await insertRecurringInstances(tasksToInsert)
           if (insertError) throw insertError
         }
       }
@@ -233,7 +236,7 @@ export async function updateRecurringTaskSettings(
     }))
 
   if (tasksToCreate.length > 0) {
-    const { error: insertError } = await supabase.from('tasks_items').insert(tasksToCreate)
+    const { error: insertError } = await insertRecurringInstances(tasksToCreate)
     if (insertError) throw insertError
   }
 

@@ -25,6 +25,9 @@ jobs:
       
       - name: Run TypeScript compiler
         run: npm run type-check
+
+      - name: Check DB setup bundle matches migrations
+        run: npm run db:bundle:check
       
       - name: Check for critical errors
         run: |

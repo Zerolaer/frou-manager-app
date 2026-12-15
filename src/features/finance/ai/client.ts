@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient'
+import { describeAiInvokeError } from '@/lib/edgeFunctionError'
 import { buildFinanceAITextContext } from '@/features/finance/ai/context'
 import type { FinanceAIChatRequest, FinanceAIChatResponse } from '@/features/finance/ai/types'
 
@@ -54,7 +55,7 @@ async function sendViaSupabaseEdge(request: FinanceAIChatRequest): Promise<Finan
   if (error) {
     return {
       message: '',
-      error: formatEdgeInvokeError(error.message),
+      error: await describeAiInvokeError(error, formatEdgeInvokeError(undefined)),
     }
   }
 

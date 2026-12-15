@@ -104,6 +104,7 @@ export default function Settings() {
   const { alert, confirm } = useModalConfirm()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   const initialSection = (searchParams.get('section') as SettingsSection) || 'profile'
   const [activeSection, setActiveSection] = useState<SettingsSection>(
@@ -248,9 +249,13 @@ export default function Settings() {
         'Deleting your account will permanently remove all your data. This action cannot be undone.',
       t('settings.delete.confirm') || 'Delete Account',
     )
-    if (!ok) return
+    if (!ok || deletingAccount) return
+    setDeletingAccount(true)
     try {
-      // Client cannot hard-delete auth.users with anon key; clear local state and sign out.
+      // Server-side hard delete (auth user + all rows via ON DELETE CASCADE).
+      const { error } = await supabase.functions.invoke('delete-account', { method: 'POST' })
+      if (error) throw error
+
       const keys: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i)
@@ -259,13 +264,18 @@ export default function Settings() {
       keys.forEach((k) => localStorage.removeItem(k))
       await signOut()
       await alert(
-        t('settings.delete.signedOut') ||
-          'Signed out and cleared local data. Contact support to permanently delete the account on the server.',
+        t('settings.delete.deleted') || 'Your account and all its data have been permanently deleted.',
         t('common.success'),
       )
       navigate('/login', { replace: true })
     } catch (error) {
       console.error('Delete account flow failed:', error)
+      await alert(
+        t('settings.delete.failed') || 'Could not delete the account. Nothing was removed — please try again.',
+        t('common.error') || 'Error',
+      )
+    } finally {
+      setDeletingAccount(false)
     }
   }
 
@@ -586,9 +596,10 @@ export default function Settings() {
               <button
                 type="button"
                 onClick={() => void handleDeleteAccount()}
-                className="mt-4 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700"
+                disabled={deletingAccount}
+                className="mt-4 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {t('settings.delete.confirm')}
+                {deletingAccount ? t('settings.delete.deleting') || 'Deleting…' : t('settings.delete.confirm')}
               </button>
             </div>
           </div>

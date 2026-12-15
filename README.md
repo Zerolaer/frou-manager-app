@@ -56,11 +56,17 @@ cp .env.example .env
 #   VITE_SUPABASE_URL=https://<your-project>.supabase.co
 #   VITE_SUPABASE_ANON_KEY=<anon-public-key>
 
-# 3. Init database (Supabase → SQL Editor → New query)
-#    Залить целиком файл:
-#      scripts/00-release-setup.sql
-#    Он идемпотентен — можно перезапускать сколько угодно раз. Он создаёт
-#    все таблицы, RLS-политики, индексы и триггеры, нужные приложению.
+# 3. Init database — источник правды: supabase/migrations
+#    Вариант А (рекомендуется): supabase link --project-ref <ref> && supabase db push
+#    Вариант Б: Supabase → SQL Editor → вставить целиком scripts/00-release-setup.sql
+#    Этот файл ГЕНЕРИРУЕТСЯ из миграций (npm run db:bundle), руками не править.
+#    Он идемпотентен — можно перезапускать сколько угодно раз.
+#    Остальные *.sql в scripts/ — устаревшие dev-скрипты, на прод их НЕ запускать.
+#
+#    Edge Functions (AI, удаление аккаунта):
+#      supabase functions deploy finance-ai-chat canvas-ai-layout delete-account mcp
+#      supabase secrets set OPENAI_API_KEY=sk-...  (опц.: AI_USER_DAILY_LIMIT=50, AI_GLOBAL_DAILY_LIMIT=5000)
+#    И обязательно поставьте месячный лимит расходов в настройках проекта OpenAI.
 
 # 4. (Optional) Supabase Auth — Google OAuth, email confirm, password reset
 #    See docs/SUPABASE_AUTH_SETUP.md for dashboard redirect URLs and providers.
@@ -222,7 +228,7 @@ Apply indexes for 10-100x performance:
 - [x] **Console hygiene:** prod-сборка вырезает `console.*` через esbuild.drop ✅
 - [x] **Mobile:** safe-area, мобильные модалки, мобильные страницы ✅
 - [x] **A11y:** ARIA, skip-links, контраст ✅
-- [ ] **DB Migrations:** применить SQL из `scripts/` и `supabase/migrations/` для нужного окружения
+- [ ] **DB Migrations:** `supabase db push` (или `scripts/00-release-setup.sql`) — ДО деплоя фронтенда
 
 **Score: 9.7/10** ✅ Production Ready
 
