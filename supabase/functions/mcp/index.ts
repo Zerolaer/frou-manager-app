@@ -15,6 +15,47 @@ const publicBase = (Deno.env.get('MCP_PUBLIC_SUPABASE_URL') || supabaseUrl).repl
 const resourceUrl = Deno.env.get('MCP_RESOURCE_URL') || `${publicBase}/functions/v1/mcp`
 const issuer = Deno.env.get('MCP_AUTH_ISSUER') || `${publicBase}/auth/v1`
 
+// Durable per-user rate limit (public.mcp_consume_rate, migration 20261218120000_mcp_rate_limit.sql).
+// Secrets (optional): MCP_RATE_PER_MINUTE (default 120), MCP_RATE_PER_DAY (default 5000).
+function envInt(name: string, fallback: number): number {
+  const raw = Deno.env.get(name)
+  const n = raw ? Number.parseInt(raw, 10) : NaN
+  return Number.isFinite(n) && n >= 0 ? n : fallback
+}
+const perMinute = envInt('MCP_RATE_PER_MINUTE', 120)
+const perDay = envInt('MCP_RATE_PER_DAY', 5000)
+const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+const rateClient = serviceRoleKey
+  ? createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    })
+  : null
+
+async function checkRateLimit(userId: string) {
+  if (!rateClient) {
+    console.error('mcp: SUPABASE_SERVICE_ROLE_KEY is not available, rate limit disabled')
+    return null
+  }
+  const { data, error } = await rateClient.rpc('mcp_consume_rate', {
+    p_user_id: userId,
+    p_per_minute: perMinute,
+    p_per_day: perDay,
+  })
+  if (error) {
+    // Fail open: every tool call still runs under the user's own RLS, so a missing counter table
+    // should not take the connector down. The error is logged for the operator.
+    console.error('mcp_consume_rate failed:', error.message ?? error)
+    return null
+  }
+  if (data === 'minute_limit') {
+    return { retryAfterSeconds: 60, message: 'Too many requests. Wait a minute and try again.' }
+  }
+  if (data === 'day_limit') {
+    return { retryAfterSeconds: 3600, message: 'Daily request limit reached. Try again tomorrow.' }
+  }
+  return null
+}
+
 const handle = createFrouMcpHandler({
   McpServer,
   Transport: WebStandardStreamableHTTPServerTransport,
@@ -25,6 +66,7 @@ const handle = createFrouMcpHandler({
   resourceUrl,
   issuer,
   log: (msg: string) => console.log(msg),
+  checkRateLimit,
 })
 
 Deno.serve(async (req) => {

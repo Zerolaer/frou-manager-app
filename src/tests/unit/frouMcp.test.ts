@@ -64,7 +64,32 @@ function fakeSupabase() {
     }
     return builder
   }
-  return { from, tables }
+  // Stand-in for public.finance_replace_cell_entries: all-or-nothing replace of one cell.
+  let failNextRpc = false
+  const rpc = async (fn: string, args: Row) => {
+    if (fn !== 'finance_replace_cell_entries') return { data: null, error: new Error(`unknown rpc ${fn}`) }
+    if (failNextRpc) {
+      failNextRpc = false
+      return { data: null, error: new Error('rpc failed') }
+    }
+    const rows = (tables.finance_entries ||= [])
+    const inCell = (r: Row) =>
+      r.category_id === args.p_category_id && r.year === args.p_year && r.month === args.p_month
+    tables.finance_entries = rows.filter((r) => !inCell(r))
+    for (const [i, e] of (args.p_entries as Row[]).entries()) {
+      tables.finance_entries.push({
+        id: crypto.randomUUID(),
+        user_id: 'user-1',
+        category_id: args.p_category_id,
+        year: args.p_year,
+        month: args.p_month,
+        ...e,
+        position: i,
+      })
+    }
+    return { data: args.p_entries.length, error: null }
+  }
+  return { from, rpc, tables, failRpcOnce: () => (failNextRpc = true) }
 }
 
 let db: ReturnType<typeof fakeSupabase>
@@ -168,6 +193,14 @@ describe('finance', () => {
     await call('add_finance_entries', { entries: [{ ...april, amount: 1 }] })
     const copied = await call('copy_finance_cell', { from: at(), to: [april], mode: 'replace' })
     expect(copied.cells[0]).toMatchObject({ total_eur: 200, replaced: 1 })
+  })
+
+  it('leaves the target cell untouched when a replace fails on the server', async () => {
+    const april = { ...at(), month: 4 }
+    await call('add_finance_entries', { entries: [{ ...at(), amount: 100 }, { ...april, amount: 7 }] })
+    db.failRpcOnce()
+    expect((await raw('copy_finance_cell', { from: at(), to: [april], mode: 'replace' })).isError).toBe(true)
+    expect((await call('get_finance_cell', april)).entries.map((e: Row) => e.amount)).toEqual([7])
   })
 
   it('refuses parent cells and unconfirmed category deletion', async () => {

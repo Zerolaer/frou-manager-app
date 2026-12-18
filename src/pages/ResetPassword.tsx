@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabaseClient'
 import { CoreInput } from '@/components/ui/CoreInput'
 import AuthLayout from '@/components/auth/AuthLayout'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
-import { isRecoveryHash, mapAuthError, mapAuthException } from '@/lib/authFlow'
+import { clearPasswordRecovery, isPasswordRecovery, mapAuthError, mapAuthException } from '@/lib/authFlow'
 
 import { MIN_PASSWORD_LENGTH } from '@/lib/passwordPolicy'
 
@@ -22,7 +22,7 @@ export default function ResetPassword() {
 
   useEffect(() => {
     let mounted = true
-    let recovery = isRecoveryHash()
+    let recovery = isPasswordRecovery()
     if (recovery) setCanReset(true)
 
     const {
@@ -38,7 +38,7 @@ export default function ResetPassword() {
 
     void supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return
-      if (data.session && (recovery || isRecoveryHash())) {
+      if (data.session && (recovery || isPasswordRecovery())) {
         setCanReset(true)
       }
       setReady(true)
@@ -71,6 +71,7 @@ export default function ResetPassword() {
         setError(mapAuthError(updateError, t) ?? t('errors.unknownError'))
         return
       }
+      clearPasswordRecovery()
       setSuccess(t('auth.resetPasswordSuccess'))
       window.setTimeout(() => navigate('/login', { replace: true }), 1500)
     } catch (err) {

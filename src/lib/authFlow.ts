@@ -72,9 +72,14 @@ function routeFromNativeAuthUrl(parsed: URL): '/login' | '/reset-password' {
   return segment === 'reset-password' ? '/reset-password' : '/login'
 }
 
+const RECOVERY_MARKER_KEY = 'frovo:password-recovery'
+
 /**
- * Handle frovo:// OAuth / recovery callbacks on native iOS.
- * Returns the in-app path to navigate to after applying tokens.
+ * Handle frovo:// OAuth / email callbacks on native apps.
+ * Only a PKCE `code` is accepted: it is worthless without the code verifier this app
+ * stored when it started the flow. Raw `access_token` / `refresh_token` in the link are
+ * ignored, otherwise any website or app could sign the user into someone else's account.
+ * Returns the in-app path to navigate to.
  */
 export async function completeAuthFromDeepLink(url: string): Promise<{
   navigateTo: string
@@ -86,31 +91,44 @@ export async function completeAuthFromDeepLink(url: string): Promise<{
   }
 
   const route = routeFromNativeAuthUrl(parsed)
-  const params = authParamsFromUrl(parsed)
-  const code = params.get('code')
-  const accessToken = params.get('access_token')
-  const refreshToken = params.get('refresh_token')
+  const code = authParamsFromUrl(parsed).get('code')
+  if (!code) return { navigateTo: route, error: null }
 
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
-    if (error) return { navigateTo: route, error }
-    if (route === '/reset-password') return { navigateTo: '/reset-password', error: null }
-    return { navigateTo: '/', error: null }
+  const { error } = await supabase.auth.exchangeCodeForSession(code)
+  if (error) return { navigateTo: route, error }
+  // Password-reset emails redirect to frovo://reset-password (authRedirectUrl).
+  if (route === '/reset-password') {
+    markPasswordRecovery()
+    return { navigateTo: '/reset-password', error: null }
   }
+  return { navigateTo: '/', error: null }
+}
 
-  if (accessToken && refreshToken) {
-    const { error } = await supabase.auth.setSession({
-      access_token: accessToken,
-      refresh_token: refreshToken,
-    })
-    if (error) return { navigateTo: route, error }
-    if (route === '/reset-password' || params.get('type') === 'recovery') {
-      return { navigateTo: '/reset-password', error: null }
-    }
-    return { navigateTo: '/', error: null }
+/** Remember (for this tab) that the current session came from a password-reset link. */
+function markPasswordRecovery(): void {
+  try {
+    window.sessionStorage.setItem(RECOVERY_MARKER_KEY, '1')
+  } catch {
+    // storage unavailable: the reset page falls back to the URL hash
   }
+}
 
-  return { navigateTo: route, error: null }
+export function clearPasswordRecovery(): void {
+  try {
+    window.sessionStorage.removeItem(RECOVERY_MARKER_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+/** Session was opened from a password-reset link (implicit hash or native PKCE deep link). */
+export function isPasswordRecovery(): boolean {
+  if (isRecoveryHash()) return true
+  try {
+    return window.sessionStorage.getItem(RECOVERY_MARKER_KEY) === '1'
+  } catch {
+    return false
+  }
 }
 
 export function isRecoveryHash(): boolean {
