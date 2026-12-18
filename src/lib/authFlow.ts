@@ -1,6 +1,6 @@
 import type { AuthError, Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabaseClient'
-import { isNativeIOS, NATIVE_APP_SCHEME, nativeAuthRedirectUrl } from '@/platform/nativeApp'
+import { isNativeApp, isNativeIOS, NATIVE_APP_SCHEME, nativeAuthRedirectUrl } from '@/platform/nativeApp'
 
 /** Access token still usable (not expired). Stale local sessions must not drive routing. */
 export function isSessionFresh(session: Session | null | undefined): boolean {
@@ -25,7 +25,87 @@ export function authRedirectUrl(path: string): string {
   return nativeAuthRedirectUrl(path)
 }
 
+// --- Web: tokens in the URL are accepted only for a sign-in this browser started ---------------
+// Supabase's implicit flow returns tokens in the URL hash. Any site could link to
+// /#access_token=…&refresh_token=… with an attacker's tokens and silently sign the visitor into the
+// attacker's account (whatever they then type would land there). So the app reads the hash itself
+// (detectSessionInUrl is off) and only applies it when this browser started that flow.
+// Password-reset links are the exception: they must work from another device, and they only open the
+// reset page, which shows the account email.
+
+const FLOW_MARKER_KEY = 'frovo:auth-flow-started'
+const FLOW_MARKER_TTL_MS = 24 * 60 * 60 * 1000
+const IGNORED_LINK_KEY = 'frovo:auth-link-ignored'
+
+/** Call right before redirecting to Google/Apple or sending a sign-up confirmation email. */
+export function markAuthFlowStarted(): void {
+  try {
+    window.localStorage.setItem(FLOW_MARKER_KEY, String(Date.now()))
+  } catch {
+    // storage unavailable: the returning link will be ignored and the user signs in by password
+  }
+}
+
+function consumeAuthFlowMarker(): boolean {
+  try {
+    const raw = window.localStorage.getItem(FLOW_MARKER_KEY)
+    window.localStorage.removeItem(FLOW_MARKER_KEY)
+    const startedAt = raw ? Number(raw) : NaN
+    return Number.isFinite(startedAt) && Date.now() - startedAt < FLOW_MARKER_TTL_MS
+  } catch {
+    return false
+  }
+}
+
+/** A sign-in link was ignored because this browser did not start it (shown once on the login page). */
+export function takeIgnoredAuthLink(): boolean {
+  try {
+    const ignored = window.sessionStorage.getItem(IGNORED_LINK_KEY) === '1'
+    window.sessionStorage.removeItem(IGNORED_LINK_KEY)
+    return ignored
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Apply session tokens from the URL hash (web only). Run once at startup, before the router renders.
+ * Always strips the tokens from the address bar and history.
+ */
+export async function consumeAuthRedirectFromUrl(): Promise<void> {
+  if (typeof window === 'undefined' || isNativeApp()) return
+  const raw = window.location.hash.replace(/^#/, '')
+  if (!raw) return
+  const params = new URLSearchParams(raw)
+  const accessToken = params.get('access_token')
+  const refreshToken = params.get('refresh_token')
+  if (!accessToken || !refreshToken) return
+
+  const type = params.get('type')
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  const startedHere = consumeAuthFlowMarker()
+
+  if (type === 'recovery') {
+    const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+    // Reset emails redirect to /reset-password (authRedirectUrl), which reads this marker.
+    if (!error) markPasswordRecovery()
+    return
+  }
+
+  if (!startedHere) {
+    try {
+      window.sessionStorage.setItem(IGNORED_LINK_KEY, '1')
+    } catch {
+      // ignore
+    }
+    return
+  }
+
+  await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+}
+
 export async function signInWithGoogle(): Promise<{ error: AuthError | null }> {
+  markAuthFlowStarted()
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -36,6 +116,7 @@ export async function signInWithGoogle(): Promise<{ error: AuthError | null }> {
 }
 
 export async function signInWithApple(): Promise<{ error: AuthError | null }> {
+  markAuthFlowStarted()
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'apple',
     options: {

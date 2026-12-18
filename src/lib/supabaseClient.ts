@@ -25,7 +25,9 @@ const supabase: SupabaseClient<any, 'public', any> = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      // Tokens in the URL are applied by consumeAuthRedirectFromUrl (web) and completeAuthFromDeepLink
+      // (native), which only accept a sign-in this device started. See authFlow.ts.
+      detectSessionInUrl: false,
       // Native: frovo:// deep links can be opened by any app or website, so the app only
       // accepts a PKCE code (useless without the verifier stored here), never raw tokens.
       flowType: isNativeApp() ? 'pkce' : 'implicit',

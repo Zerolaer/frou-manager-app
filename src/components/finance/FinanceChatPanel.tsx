@@ -129,7 +129,7 @@ export default function FinanceChatPanel({
   onDataChanged,
 }: Props) {
   const { t } = useSafeTranslation()
-  const { messages, loading, error, sendMessage, clearChat } = useFinanceAI(year, income, expense, {
+  const { messages, loading, error, sendMessage, clearChat, confirmProposal, cancelProposal } = useFinanceAI(year, income, expense, {
     allowWrites,
     activeMonthIndex,
     userId,
@@ -552,6 +552,47 @@ export default function FinanceChatPanel({
                   <FinanceChatMarkdown content={msg.content} variant="assistant" />
                 ) : (
                   msg.content
+                )}
+                {msg.proposal && (
+                  <div className="mt-2 rounded-xl border border-gray-200 bg-white px-3 py-2" data-testid="finance-ai-proposal">
+                    <p className="mb-1 text-xs font-medium text-gray-500">{t('finance.ai.proposalTitle')}</p>
+                    <ul className="space-y-0.5 text-sm text-gray-900">
+                      {msg.proposal.preview.map((line, i) => (
+                        <li key={i}>• {line}</li>
+                      ))}
+                    </ul>
+                    {(msg.proposal.status === 'pending' || msg.proposal.status === 'applying') && (
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void confirmProposal(msg.id)}
+                          disabled={msg.proposal.status === 'applying'}
+                          className="rounded-lg bg-black px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-60"
+                        >
+                          {msg.proposal.status === 'applying' ? t('finance.ai.proposalApplying') : t('finance.ai.proposalApply')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => cancelProposal(msg.id)}
+                          disabled={msg.proposal.status === 'applying'}
+                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60"
+                        >
+                          {t('finance.ai.proposalCancel')}
+                        </button>
+                      </div>
+                    )}
+                    {msg.proposal.status === 'cancelled' && (
+                      <p className="mt-2 text-xs text-gray-500">{t('finance.ai.proposalCancelled')}</p>
+                    )}
+                    {msg.proposal.status === 'applied' && (
+                      <div className="mt-2 text-xs text-gray-600">
+                        <p className="font-medium">{t('finance.ai.proposalApplied')}</p>
+                        {msg.proposal.result?.map((line, i) => (
+                          <p key={i}>{line}</p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

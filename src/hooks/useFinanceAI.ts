@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { sendFinanceAIChat } from '@/features/finance/ai/client'
-import { applyFinanceAIActions, parseFinanceAIPayload } from '@/features/finance/ai/actions'
+import { applyFinanceAIActions, parseFinanceAIPayload, planFinanceAIActions } from '@/features/finance/ai/actions'
+import { sanitizeFinanceAIActions } from '@/features/finance/ai/parse'
 import { fetchFinanceSnapshotForAI } from '@/features/finance/snapshot'
-import type { FinanceChatMessage, FinanceSnapshot } from '@/features/finance/ai/types'
+import type { FinanceChatMessage, FinanceAIProposal, FinanceSnapshot } from '@/features/finance/ai/types'
 import type { Cat } from '@/types/shared'
 
 function newMessageId(): string {
@@ -77,22 +78,25 @@ export function useFinanceAI(
         }
 
         const parsed = parseFinanceAIPayload(response.message)
-        const actions = response.actions?.length ? response.actions : parsed.actions
+        const actions = response.actions?.length ? sanitizeFinanceAIActions(response.actions) : parsed.actions
         const looksLikeJson = /^\s*\{/.test(response.message) || response.message.includes('```json')
         let reply = looksLikeJson ? parsed.reply : response.message || parsed.reply
+        let proposal: FinanceAIProposal | undefined
 
+        // The model only proposes changes. Nothing is written until the user presses Apply.
         if (allowWrites && actions.length && userId) {
-          const result = await applyFinanceAIActions({
-            userId,
-            year,
-            activeMonthIndex: activeMonthIndex ?? snapshot.temporal.calendar_month_index,
+          const plan = planFinanceAIActions({
             snapshot,
             actions,
+            activeMonthIndex: activeMonthIndex ?? snapshot.temporal.calendar_month_index,
           })
-          snapshotRef.current = null
-          if (result.applied.length) onDataChanged?.()
-          if (result.errors.length) {
-            reply = `${reply}\n\n${result.errors.join('\n')}`
+          if (plan.errors.length) reply = `${reply}\n\n${plan.errors.join('\n')}`
+          if (plan.items.length) {
+            proposal = {
+              actions: plan.items.map((item) => item.action),
+              preview: plan.items.map((item) => item.label),
+              status: 'pending',
+            }
           }
         }
 
@@ -101,6 +105,7 @@ export function useFinanceAI(
           role: 'assistant',
           content: reply,
           created_at: new Date().toISOString(),
+          ...(proposal ? { proposal } : {}),
         }
         setMessages((prev) => [...prev, assistantMsg])
       } catch (err) {
@@ -110,6 +115,45 @@ export function useFinanceAI(
       }
     },
     [loading, messages, ensureSnapshot, year]
+  )
+
+  const updateProposal = useCallback((messageId: string, patch: Partial<FinanceAIProposal>) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId && m.proposal ? { ...m, proposal: { ...m.proposal, ...patch } } : m))
+    )
+  }, [])
+
+  const confirmProposal = useCallback(
+    async (messageId: string) => {
+      const message = messages.find((m) => m.id === messageId)
+      const proposal = message?.proposal
+      const { activeMonthIndex, userId, onDataChanged } = optionsRef.current
+      if (!proposal || proposal.status !== 'pending' || !userId) return
+      updateProposal(messageId, { status: 'applying' })
+      try {
+        // Fresh totals: the grid may have changed since the proposal was shown.
+        const snapshot = await ensureSnapshot()
+        const result = await applyFinanceAIActions({
+          userId,
+          year,
+          activeMonthIndex: activeMonthIndex ?? snapshot.temporal.calendar_month_index,
+          snapshot,
+          actions: proposal.actions,
+        })
+        snapshotRef.current = null
+        if (result.applied.length) onDataChanged?.()
+        updateProposal(messageId, { status: 'applied', result: [...result.applied, ...result.errors] })
+      } catch (err) {
+        updateProposal(messageId, { status: 'pending' })
+        setError(err instanceof Error ? err.message : 'Unknown error')
+      }
+    },
+    [messages, ensureSnapshot, updateProposal, year]
+  )
+
+  const cancelProposal = useCallback(
+    (messageId: string) => updateProposal(messageId, { status: 'cancelled' }),
+    [updateProposal]
   )
 
   const clearChat = useCallback(() => {
@@ -125,5 +169,7 @@ export function useFinanceAI(
     sendMessage,
     clearChat,
     ensureSnapshot,
+    confirmProposal,
+    cancelProposal,
   }
 }

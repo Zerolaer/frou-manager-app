@@ -156,6 +156,78 @@ function cellTotal(category: FinanceSnapshotCategory, monthIndex: number): numbe
   return category.monthly_totals_eur[monthIndex] ?? 0
 }
 
+const MONTHS_RU_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+
+function money(amount: number, currency: string): string {
+  const value = Math.round(amount * 100) / 100
+  return currency === 'EUR' ? `€${value}` : `${value} ${currency}`
+}
+
+export type FinanceAIPlan = {
+  /** Actions that will be written if the user confirms, with a human-readable line each. */
+  items: Array<{ action: FinanceAIAction; label: string }>
+  /** Problems the user should see (unknown or parent category, missing amount). */
+  errors: string[]
+}
+
+/**
+ * Turn model-proposed actions into a preview, without writing anything.
+ * Mirrors the rules applyFinanceAIActions enforces, so what the user confirms is what gets written.
+ */
+export function planFinanceAIActions(opts: {
+  snapshot: FinanceSnapshot
+  actions: FinanceAIAction[]
+  activeMonthIndex: number
+}): FinanceAIPlan {
+  const items: FinanceAIPlan['items'] = []
+  const errors: string[] = []
+  const balanceKeys = new Set<string>()
+  for (const action of opts.actions) {
+    if (action.op !== 'set_balance') continue
+    const category = resolveCategory(opts.snapshot, action)
+    if (category) balanceKeys.add(`${category.id}:${resolveMonth(action, opts.activeMonthIndex)}`)
+  }
+
+  for (const action of opts.actions) {
+    const category = resolveCategory(opts.snapshot, action)
+    if (!category) {
+      errors.push(`Не нашёл категорию «${action.category_name || action.category_id || '—'}». Уточните название.`)
+      continue
+    }
+    if (!category.is_leaf) {
+      errors.push(`«${category.name}» — родительская категория, в неё писать нельзя.`)
+      continue
+    }
+    const month = resolveMonth(action, opts.activeMonthIndex)
+    const where = `${category.name}, ${MONTHS_RU_SHORT[month - 1]} ${opts.snapshot.year}`
+    const currency = action.currency || 'EUR'
+    // Resolved id, so the write goes to the category the user saw in the preview.
+    const resolved: FinanceAIAction = { ...action, category_id: category.id, month }
+
+    if (action.op === 'set_balance') {
+      if (typeof action.new_total !== 'number') {
+        errors.push(`Для «${category.name}» не указан новый остаток.`)
+        continue
+      }
+      const current = cellTotal(category, month - 1)
+      items.push({ action: resolved, label: `${where}: итог €${Math.round(current * 100) / 100} → ${money(action.new_total, currency)}` })
+      continue
+    }
+
+    if (typeof action.amount !== 'number' || action.amount === 0) {
+      errors.push(`Для «${category.name}» не указана сумма записи.`)
+      continue
+    }
+    if (balanceKeys.has(`${category.id}:${month}`)) continue
+    const sign = action.amount > 0 ? '+' : ''
+    items.push({
+      action: resolved,
+      label: `${where}: ${sign}${money(action.amount, currency)}${action.note ? ` «${action.note}»` : ''}`,
+    })
+  }
+  return { items, errors }
+}
+
 export async function applyFinanceAIActions(opts: {
   userId: string
   year: number

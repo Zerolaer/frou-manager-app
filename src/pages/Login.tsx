@@ -10,7 +10,7 @@ import AuthDivider from '@/components/auth/AuthDivider'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
 import { LegalNotice } from '@/components/auth/LegalConsent'
 import { useGuestOnly } from '@/hooks/useGuestOnly'
-import { mapAuthError, mapAuthException } from '@/lib/authFlow'
+import { mapAuthError, mapAuthException, takeIgnoredAuthLink } from '@/lib/authFlow'
 import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 export default function Login() {
@@ -18,6 +18,8 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Read once: a sign-in link opened in a browser that did not start it was ignored at startup.
+  const [ignoredLink] = useState(() => takeIgnoredAuthLink())
   const navigate = useNavigate()
   const ready = useGuestOnly()
   const { t } = useSafeTranslation()
@@ -81,6 +83,14 @@ export default function Login() {
 
       <AuthDivider />
 
+      {ignoredLink && !error && (
+        <div
+          role="status"
+          className="mb-3 sm:mb-4 text-xs sm:text-sm text-gray-800 bg-gray-50 border border-gray-200 rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 break-words"
+        >
+          {t('login.linkOpenedElsewhere')}
+        </div>
+      )}
       {error && <AuthErrorBanner message={error} />}
 
       <form onSubmit={onSubmit} className="space-y-3 sm:space-y-4 md:space-y-5">

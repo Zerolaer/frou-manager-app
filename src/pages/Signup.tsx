@@ -9,7 +9,7 @@ import AppleSignInButton from '@/components/auth/AppleSignInButton'
 import AuthDivider from '@/components/auth/AuthDivider'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
 import { useGuestOnly } from '@/hooks/useGuestOnly'
-import { authRedirectUrl, mapAuthError, mapAuthException } from '@/lib/authFlow'
+import { authRedirectUrl, mapAuthError, mapAuthException, markAuthFlowStarted } from '@/lib/authFlow'
 import { getPostLoginRedirect } from '@/lib/postLoginRedirect'
 
 import { MIN_PASSWORD_LENGTH } from '@/lib/passwordPolicy'
@@ -47,6 +47,7 @@ export default function Signup() {
 
     setLoading(true)
     try {
+      markAuthFlowStarted()
       const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,

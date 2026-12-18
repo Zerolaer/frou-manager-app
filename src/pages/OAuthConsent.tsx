@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient'
 import AuthLayout from '@/components/auth/AuthLayout'
 import AuthErrorBanner from '@/components/auth/AuthErrorBanner'
 import { clearPostLoginRedirect, setPostLoginRedirect } from '@/lib/postLoginRedirect'
+import { classifyOAuthRedirect } from '@/lib/oauthClientTrust'
 
 type Phase = 'loading' | 'ready' | 'submitting' | 'redirecting' | 'error'
 
@@ -21,6 +22,7 @@ export default function OAuthConsent() {
   const [phase, setPhase] = useState<Phase>('loading')
   const [details, setDetails] = useState<OAuthAuthorizationDetails | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [trustConfirmed, setTrustConfirmed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -77,7 +79,12 @@ export default function OAuthConsent() {
     window.location.assign(data.redirect_url)
   }
 
-  const clientName = details?.client?.name || t('oauthConsent.unknownApp')
+  // Name and logo are chosen by whoever registered the client; the redirect host is what counts.
+  const trust = classifyOAuthRedirect((details as { redirect_uri?: string } | null)?.redirect_uri)
+  const registeredName = details?.client?.name?.trim() || t('oauthConsent.unknownApp')
+  const clientName =
+    trust.kind === 'verified' ? trust.name : t('oauthConsent.unverifiedName', { name: registeredName })
+  const canApprove = trust.kind !== 'unverified' || trustConfirmed
 
   return (
     <AuthLayout>
@@ -90,7 +97,7 @@ export default function OAuthConsent() {
       {(phase === 'ready' || phase === 'submitting') && details && (
         <div>
           <div className="mb-5 sm:mb-6 flex items-center gap-3">
-            {details.client.logo_uri && (
+            {trust.kind === 'verified' && details.client.logo_uri && (
               <img
                 src={details.client.logo_uri}
                 alt=""
@@ -103,8 +110,30 @@ export default function OAuthConsent() {
             </h1>
           </div>
 
-          {details.client.uri && (
-            <p className="text-xs text-gray-500 mb-4 break-all">{details.client.uri}</p>
+          {trust.kind === 'verified' && (
+            <p className="text-xs text-gray-500 mb-4 break-all">{t('oauthConsent.sendsTo', { host: trust.host })}</p>
+          )}
+          {trust.kind === 'local' && (
+            <p className="text-xs text-gray-600 mb-4 break-all">{t('oauthConsent.localClient', { host: trust.host })}</p>
+          )}
+          {trust.kind === 'unverified' && (
+            <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+              <p className="font-medium">{t('oauthConsent.unverifiedTitle')}</p>
+              <p className="mt-1 break-all">
+                {trust.host
+                  ? t('oauthConsent.unverifiedText', { host: trust.host })
+                  : t('oauthConsent.unverifiedNoHost')}
+              </p>
+              <label className="mt-2 flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={trustConfirmed}
+                  onChange={(e) => setTrustConfirmed(e.target.checked)}
+                />
+                <span>{t('oauthConsent.unverifiedConfirm')}</span>
+              </label>
+            </div>
           )}
 
           <p className="text-sm text-gray-700 mb-3">
@@ -132,7 +161,7 @@ export default function OAuthConsent() {
             <button
               type="button"
               onClick={() => decide(true)}
-              disabled={phase === 'submitting'}
+              disabled={phase === 'submitting' || !canApprove}
               aria-busy={phase === 'submitting'}
               className="flex-1 bg-black text-white hover:bg-gray-800 px-4 py-3 rounded-xl font-medium text-sm transition-colors disabled:opacity-60 min-h-[44px]"
             >

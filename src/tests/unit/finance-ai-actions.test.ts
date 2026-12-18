@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseFinanceAIPayload,
+  planFinanceAIActions,
   resolveCategory,
 } from '@/features/finance/ai/actions'
+import { sanitizeFinanceAIActions, FINANCE_AI_LIMITS } from '@/features/finance/ai/parse'
 import { buildFinanceAISystemPrompt, buildFinanceAITextContext } from '@/features/finance/ai/context'
 import { buildFinanceSnapshotFromState } from '@/features/finance/snapshot'
 import type { Cat } from '@/types/shared'
@@ -104,5 +106,49 @@ describe('buildFinanceAISystemPrompt write mode', () => {
 
     const text = buildFinanceAITextContext(snapshot, 'ru')
     expect(text).toContain('id:swed')
+  })
+})
+
+describe('finance AI action validation', () => {
+  it('drops malformed, oversized and zero writes and caps the count', () => {
+    const actions = sanitizeFinanceAIActions([
+      { op: 'drop_table', category_name: 'Еда' },
+      { op: 'add_entry', category_name: 'Еда', amount: 0 },
+      { op: 'add_entry', category_name: 'Еда', amount: 1e12 },
+      { op: 'add_entry', amount: 10 },
+      { op: 'set_balance', category_name: 'Swedbank' },
+      { op: 'add_entry', category_name: 'Еда', amount: 12.345, currency: 'btc', month: 13, note: 'x'.repeat(500) },
+    ])
+    expect(actions).toHaveLength(1)
+    expect(actions[0]).toMatchObject({ op: 'add_entry', amount: 12.35, category_name: 'Еда' })
+    expect(actions[0].currency).toBeUndefined()
+    expect(actions[0].month).toBeUndefined()
+    expect(actions[0].note).toHaveLength(FINANCE_AI_LIMITS.maxNoteChars)
+
+    const many = Array.from({ length: 50 }, () => ({ op: 'add_entry', category_name: 'Еда', amount: 1 }))
+    expect(sanitizeFinanceAIActions(many)).toHaveLength(FINANCE_AI_LIMITS.maxActions)
+  })
+})
+
+describe('planFinanceAIActions', () => {
+  it('previews the writes without touching the snapshot', () => {
+    const snapshot = snapshotWithAccounts()
+    const before = JSON.stringify(snapshot)
+    const plan = planFinanceAIActions({
+      snapshot,
+      activeMonthIndex: 0,
+      actions: [
+        { op: 'set_balance', category_name: 'Swedbank', new_total: 300 },
+        { op: 'add_entry', category_name: 'Дополнительные', type: 'expense', amount: 300, note: 'куртка' },
+        { op: 'add_entry', category_name: 'Нет такой', amount: 5 },
+      ],
+    })
+    expect(plan.items.map((i) => i.label)).toEqual([
+      'Swedbank, янв 2026: итог €600 → €300',
+      'Дополнительные, янв 2026: +€300 «куртка»',
+    ])
+    expect(plan.items[0].action).toMatchObject({ category_id: 'swed', month: 1 })
+    expect(plan.errors).toHaveLength(1)
+    expect(JSON.stringify(snapshot)).toBe(before)
   })
 })
