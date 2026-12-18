@@ -22,7 +22,6 @@
     "db:bundle": "node scripts/build-release-setup.mjs",
     "db:bundle:check": "node scripts/build-release-setup.mjs --check",
     "seed:demo": "node scripts/seed-demo-data.mjs",
-    "setup:demo": "node scripts/setup-demo.mjs",
     "cap:sync": "npx cap sync",
     "cap:ios": "npx cap sync ios",
     "cap:open:ios": "npx cap open ios",

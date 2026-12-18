@@ -36,6 +36,8 @@ function json(body, status = 200, extraHeaders = {}) {
  * @param deps.resourceUrl   public URL of this MCP endpoint, e.g. https://<ref>.supabase.co/functions/v1/mcp
  * @param deps.issuer        public Auth issuer, e.g. https://<ref>.supabase.co/auth/v1
  * @param deps.log           optional (msg) => void
+ * @param deps.checkRateLimit optional async (userId) => null when allowed, or
+ *                           { retryAfterSeconds, message } when the user is over the limit
  */
 export function createFrouMcpHandler(deps) {
   const { McpServer, Transport, z, createClient, supabaseUrl, anonKey, resourceUrl, issuer } = deps
@@ -82,6 +84,22 @@ export function createFrouMcpHandler(deps) {
     }
     const user = { id: claims.sub, email: claims.email }
     log(`mcp ${req.method} user=${user.id} client=${claims.client_id ?? '-'}`)
+
+    if (deps.checkRateLimit) {
+      const limited = await deps.checkRateLimit(user.id)
+      if (limited) {
+        log(`mcp rate limited user=${user.id}`)
+        return json(
+          {
+            jsonrpc: '2.0',
+            error: { code: -32000, message: limited.message },
+            id: null,
+          },
+          429,
+          { 'Retry-After': String(limited.retryAfterSeconds) },
+        )
+      }
+    }
 
     const server = new McpServer(SERVER_INFO, { instructions: SERVER_INSTRUCTIONS })
     registerFrouTools(server, { supabase, getUser: async () => user, z })

@@ -1,6 +1,7 @@
 import { setErrorReportingUser } from './errorReporting'
 import { logger } from '@/lib/monitoring'
 import { supabase } from './supabaseClient'
+import { clearPasswordRecovery } from './authFlow'
 
 let cachedUserId: string | null = null
 
@@ -28,6 +29,7 @@ export async function getUserId(): Promise<string | null> {
 supabase.auth.onAuthStateChange((event, session) => {
   if (event === 'SIGNED_OUT') {
     cachedUserId = null
+    clearPasswordRecovery()
     return
   }
   cachedUserId = session?.user?.id ?? null

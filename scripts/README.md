@@ -1,109 +1,25 @@
-# Демо-данные для FROVO Manager
+# scripts/
 
-Этот скрипт создает тестовый аккаунт с демонстрационными данными для всех разделов приложения.
+| File | Purpose |
+|------|---------|
+| `00-release-setup.sql` | Full database schema, generated from `supabase/migrations` by `npm run db:bundle`. Never edit by hand; CI checks it is up to date. |
+| `build-release-setup.mjs` | The generator behind `npm run db:bundle` / `db:bundle:check`. |
+| `seed-demo-data.mjs` | `npm run seed:demo`: creates a demo account with sample projects, tasks, notes and finance. |
+| `_requireDemoPassword.mjs` | Reads the demo credentials from the environment. |
 
-## Что создается
+## Demo data
 
-### 👤 Пользователь
-- **Email**: `demo@frovo.com`
-- **Password**: `demo123456`
-- **Имя**: Demo User
+For a local or staging project only, never production:
 
-### 📁 Проекты (4 штуки)
-- Веб-разработка (синий)
-- Мобильные приложения (зеленый)
-- Дизайн (оранжевый)
-- Маркетинг (красный)
-
-### ✅ Задачи (5 штук)
-- Создать главную страницу (высокий приоритет, не выполнена)
-- Настроить базу данных (высокий приоритет, выполнена)
-- Создать логотип (средний приоритет, не выполнена)
-- Исследование конкурентов (низкий приоритет, не выполнена)
-- Тестирование приложения (средний приоритет, не выполнена)
-
-### 💰 Финансы
-**Доходы:**
-- Зарплата (5000€/месяц)
-- Фриланс (с подкатегориями):
-  - Веб-разработка (800-1600€/месяц)
-  - Дизайн (300-1000€/месяц)
-  - Консультации (150-500€/месяц)
-- Инвестиции
-
-**Расходы:**
-- Продукты (740-920€/месяц)
-- Транспорт (170-240€/месяц)
-- Развлечения (с подкатегориями):
-  - Рестораны (240-420€/месяц)
-  - Кино (35-70€/месяц)
-- Образование (с подкатегориями):
-  - Курсы (200€ в январе)
-  - Книги (40-100€/месяц)
-- Здоровье (150-300€/месяц)
-
-### 📝 Заметки (4 штуки)
-- Идеи для нового проекта (закреплена)
-- Планы на неделю
-- Изучение новых технологий (закреплена)
-- Встречи и события
-
-### 📂 Папки (5 штук)
-- Проекты (синяя)
-- Планы (зеленая)
-- Обучение (оранжевая)
-- События (красная)
-- Личное (фиолетовая)
-
-## Как использовать
-
-### 1. Настройте Supabase
-Отредактируйте файл `seed-demo-data.mjs` и замените:
-```javascript
-const supabaseUrl = 'https://your-project.supabase.co'
-const supabaseKey = 'your-anon-key'
-```
-на ваши реальные данные Supabase.
-
-### 2. Установите зависимости
 ```bash
-npm install @supabase/supabase-js
+VITE_SUPABASE_URL=... VITE_SUPABASE_ANON_KEY=... \
+DEMO_EMAIL=demo@example.test DEMO_PASSWORD='<at least 12 characters>' \
+npm run seed:demo
 ```
 
-### 3. Запустите скрипт
-```bash
-node scripts/seed-demo-data.mjs
-```
+There is no default password: the script refuses to run without `DEMO_PASSWORD`.
+Do not commit or publish the password you choose.
 
-### 4. Войдите в приложение
-Используйте демо-аккаунт:
-- **Email**: `demo@frovo.com`
-- **Password**: `demo123456`
-
-## Структура данных
-
-Все данные создаются для конкретного пользователя и включают:
-- Правильные связи между таблицами
-- Реалистичные даты и суммы
-- Разнообразные приоритеты и статусы
-- Богатый контент в заметках с HTML-разметкой
-- Иерархические категории в финансах
-
-## Безопасность
-
-⚠️ **Важно**: Этот скрипт создает реального пользователя в вашей базе данных. Используйте только в тестовой среде!
-
-## Очистка данных
-
-Чтобы удалить демо-данные, выполните в Supabase SQL Editor:
-```sql
--- Удалить все данные демо-пользователя
-DELETE FROM notes WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM folders WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM finance_data WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM finance_categories WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM tasks WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM projects WHERE user_id = (SELECT id FROM auth.users WHERE email = 'demo@frovo.com');
-DELETE FROM auth.users WHERE email = 'demo@frovo.com';
-```
-
+The old one-off SQL fixes and demo scripts were removed: some of them created a demo user with a
+published password or turned off row-level security. The schema now lives only in
+`supabase/migrations`.

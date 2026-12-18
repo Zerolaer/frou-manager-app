@@ -61,12 +61,12 @@ cp .env.example .env
 #    Вариант Б: Supabase → SQL Editor → вставить целиком scripts/00-release-setup.sql
 #    Этот файл ГЕНЕРИРУЕТСЯ из миграций (npm run db:bundle), руками не править.
 #    Он идемпотентен — можно перезапускать сколько угодно раз.
-#    Остальные *.sql в scripts/ — устаревшие dev-скрипты, на прод их НЕ запускать.
 #
 #    Edge Functions (AI, удаление аккаунта):
 #      supabase functions deploy finance-ai-chat canvas-ai-layout delete-account mcp
 #      supabase secrets set OPENAI_API_KEY=sk-...  (опц.: AI_USER_DAILY_LIMIT=50, AI_GLOBAL_DAILY_LIMIT=5000)
 #    И обязательно поставьте месячный лимит расходов в настройках проекта OpenAI.
+#    MCP (ChatGPT / claude.ai): лимит запросов на пользователя, опц. MCP_RATE_PER_MINUTE=120, MCP_RATE_PER_DAY=5000.
 
 # 4. (Optional) Supabase Auth — Google OAuth, email confirm, password reset
 #    See docs/SUPABASE_AUTH_SETUP.md for dashboard redirect URLs and providers.

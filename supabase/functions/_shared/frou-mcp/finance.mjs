@@ -311,19 +311,30 @@ export function registerFinanceTools({ tool, supabase, z, fetch: fetchImpl }) {
       for (const target of to) {
         if (target.category_id === from.category_id && target.year === from.year && target.month === from.month) continue
         const old = await cellEntries(target)
-        const start = mode === 'append' ? nextInCell(old) : 0
-        const rows = source.map((e, i) => ({
-          user_id: user.id,
-          ...target,
-          amount: e.amount,
-          currency: e.currency,
-          note: e.note,
-          included: e.included,
-          position: start + i,
-        }))
-        // Insert before removing, so a failed insert never loses the old records.
-        unwrap(await supabase.from('finance_entries').insert(rows).select('id'))
-        if (mode === 'replace' && old.length) await deleteByIds(supabase, 'finance_entries', old.map((e) => e.id))
+        if (mode === 'replace') {
+          // One transaction on the server (same RPC as Paste in the app): the cell is either fully
+          // replaced or left as it was, never emptied or doubled by a failure halfway.
+          unwrap(
+            await supabase.rpc('finance_replace_cell_entries', {
+              p_category_id: target.category_id,
+              p_year: target.year,
+              p_month: target.month,
+              p_entries: source.map((e) => ({ amount: e.amount, currency: e.currency, note: e.note, included: e.included })),
+            })
+          )
+        } else {
+          const start = nextInCell(old)
+          const rows = source.map((e, i) => ({
+            user_id: user.id,
+            ...target,
+            amount: e.amount,
+            currency: e.currency,
+            note: e.note,
+            included: e.included,
+            position: start + i,
+          }))
+          unwrap(await supabase.from('finance_entries').insert(rows).select('id'))
+        }
         const view = await cellView(target)
         results.push({ category: view.category.name, year: view.year, month: view.month, total_eur: view.total_eur, replaced: mode === 'replace' ? old.length : 0 })
       }

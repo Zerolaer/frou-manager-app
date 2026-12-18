@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { isNativeApp } from '@/platform/nativeApp'
 
 /**
  * URL and anon key come only from Vite env. Missing values fail in every mode
@@ -25,6 +26,9 @@ const supabase: SupabaseClient<any, 'public', any> = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      // Native: frovo:// deep links can be opened by any app or website, so the app only
+      // accepts a PKCE code (useless without the verifier stored here), never raw tokens.
+      flowType: isNativeApp() ? 'pkce' : 'implicit',
     },
   }
 )
