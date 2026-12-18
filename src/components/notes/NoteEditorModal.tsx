@@ -147,7 +147,7 @@ export default function NoteEditorModal({ open, note, onClose, onSave, onAutoSav
     editor.focus();
     
     // Ensure we have a selection - if not, create one at the end
-    let selection = window.getSelection();
+    const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) {
       const range = document.createRange();
       range.selectNodeContents(editor);
@@ -225,7 +225,7 @@ export default function NoteEditorModal({ open, note, onClose, onSave, onAutoSav
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyLoaded only touches refs and setters
+     
   }, [note, open]);
 
   // Debounced autosave of an existing note
@@ -233,7 +233,7 @@ export default function NoteEditorModal({ open, note, onClose, onSave, onAutoSav
     if (!open || !note?.id || contentStatus !== 'ready') return;
     if (sameValues(readCurrent(), lastQueuedRef.current)) return;
     saver.schedule();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- readCurrent reads refs
+     
   }, [title, content, folderId, open, note?.id, contentStatus, saver]);
 
   // Closed from outside, or unmounted: write what's pending instead of dropping it

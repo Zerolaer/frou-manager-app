@@ -4,7 +4,6 @@ import type { CanvasBoardState, CanvasProjectRow } from './types'
 import { defaultBoardState, normalizeBoardState } from './types'
 
 /** Таблица пока не в сгенерированных типах Supabase — безопасный доступ через клиент */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
 
 export type CanvasProjectSummary = {

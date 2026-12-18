@@ -1587,7 +1587,7 @@ const projectColorById = React.useMemo(() => {
             if (recurringSettings.recurrenceType === 'monthly' && recurringSettings.recurrenceDayOfMonth !== undefined) {
               const dayOfMonth = recurringSettings.recurrenceDayOfMonth
               const startDay = startDate.getDate()
-              let correctedDate = new Date(startDate)
+              const correctedDate = new Date(startDate)
               
               if (startDay !== dayOfMonth) {
                 if (startDay < dayOfMonth) {
@@ -2488,16 +2488,6 @@ const projectColorById = React.useMemo(() => {
 
   // Handle task updates - check for recurring tasks
   const handleTaskUpdate = async (updatedTask: any | null, isSave?: boolean) => {
-    if (false) {
-      console.log('🔄 handleTaskUpdate called:', { 
-        updatedTask: updatedTask?.title, 
-        updatedTaskDate: updatedTask?.date,
-        isSave, 
-        viewTask: viewTask?.title,
-        viewTaskDate: viewTask?.date,
-        viewTaskRecurringId: viewTask?.recurring_task_id
-      })
-    }
     
     // Handle task deletion (updatedTask is null)
     if (!updatedTask) {
@@ -2536,20 +2526,6 @@ const projectColorById = React.useMemo(() => {
       ? hasChanges 
       : hasChanges || (updatedTask.date !== viewTask.date)
     
-    if (false) {
-      // Debug logging disabled
-      console.log('🔍 Changes detected:', {
-        hasChanges,
-        hasRelevantChanges,
-        titleChanged: updatedTask.title !== viewTask?.title,
-        descriptionChanged: updatedTask.description !== viewTask?.description,
-        priorityChanged: updatedTask.priority !== viewTask?.priority,
-        tagChanged: updatedTask.tag !== viewTask?.tag,
-        dateChanged: updatedTask.date !== viewTask?.date,
-        projectChanged: updatedTask.project_id !== viewTask?.project_id,
-        todosChanged: JSON.stringify(updatedTask.todos) !== JSON.stringify(viewTask?.todos)
-      })
-    }
     
     // Only check for recurring tasks when it's actually a manual save operation AND there are relevant changes
     if (isSave && viewTask.recurring_task_id && hasRelevantChanges) {

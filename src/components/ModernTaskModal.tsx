@@ -557,7 +557,7 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
     editor.focus()
     
     // Ensure we have a selection - if not, create one at the end
-    let selection = window.getSelection()
+    const selection = window.getSelection()
     if (!selection || selection.rangeCount === 0) {
       const range = document.createRange()
       range.selectNodeContents(editor)
@@ -1390,59 +1390,6 @@ export default function ModernTaskModal({ open, onClose, task, onUpdated, onUpda
       ))
       // Convert to task - this will create the task and notify parent via onSubtaskDateChange
       await convertToTask(updatedTodo)
-    } else if (!newDate && todo.isTask && todo.taskId) {
-      // Date was removed from a converted todo - need to update board
-      // Reload the subtask to get updated data
-      const { data: updatedSubtask } = await supabase
-        .from('tasks_items')
-        .select('id,project_id,title,description,date,position,priority,tag,todos,status,recurring_task_id,parent_task_id,tasks_projects(name)')
-        .eq('id', todo.taskId)
-        .single()
-      
-      if (updatedSubtask) {
-        const subtaskToUpdate = {
-          ...updatedSubtask,
-          date: null, // Explicitly set to null
-          project_name: (updatedSubtask as any).tasks_projects?.name || null
-        }
-        
-        // Update parent task's todos array (same as for status)
-        if (task && task.id && (task as any)?.parent_task_id === null) {
-          try {
-            const { data: currentParentTask } = await supabase
-              .from('tasks_items')
-              .select('*')
-              .eq('id', task.id)
-              .single()
-            
-            if (currentParentTask?.todos && Array.isArray(currentParentTask.todos)) {
-              const updatedTodos = currentParentTask.todos.map((parentTodo: Todo) => {
-                if (parentTodo.taskId === todo.taskId || parentTodo.id === todo.id) {
-                  return {
-                    ...parentTodo,
-                    date: null
-                  }
-                }
-                return parentTodo
-              })
-              
-              await supabase
-                .from('tasks_items')
-                .update({ todos: updatedTodos })
-                .eq('id', task.id)
-              
-              setTodos(updatedTodos)
-            }
-          } catch (syncError) {
-            logger.error('❌ Error syncing date removal to parent task:', syncError)
-          }
-        }
-        
-        // Notify parent component to update UI (same as for status changes)
-        if (onUpdated) {
-          onUpdated(subtaskToUpdate as any, false)
-        }
-      }
     }
     
     // Save parent task to persist todo changes

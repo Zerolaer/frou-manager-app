@@ -109,7 +109,7 @@ class Logger {
     if (isDevelopment()) {
       const consoleMethod = level.toLowerCase() as keyof Console
       if (typeof console[consoleMethod] === 'function') {
-        (console[consoleMethod] as Function)(`[${level}] ${message}`, context)
+        (console[consoleMethod] as (...args: unknown[]) => void)(`[${level}] ${message}`, context)
       }
     }
 

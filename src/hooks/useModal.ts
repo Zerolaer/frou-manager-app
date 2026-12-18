@@ -162,32 +162,6 @@ export function useModal(options: UseModalOptions = {}): ModalState & ModalActio
 }
 
 /**
- * Hook for managing multiple modals
- */
-export function useModals<T extends string>(
-  modalNames: T[],
-  options: UseModalOptions = {}
-): Record<T, ModalState & ModalActions> {
-  const modals = {} as Record<T, ModalState & ModalActions>
-
-  for (const name of modalNames) {
-    modals[name] = useModal({
-      ...options,
-      onOpen: () => {
-        options.onOpen?.()
-        logger.debug(`Modal ${name} opened`)
-      },
-      onClose: () => {
-        options.onClose?.()
-        logger.debug(`Modal ${name} closed`)
-      }
-    })
-  }
-
-  return modals
-}
-
-/**
  * Hook for modal with form integration
  */
 export function useModalWithForm<T extends Record<string, any>>(

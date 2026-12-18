@@ -598,7 +598,7 @@ export default function CreateInvoiceModal({ open, onClose, onCreateInvoice, use
                     <Plus className="w-6 h-6 text-gray-400" />
                   </div>
                   <p className="text-sm text-gray-500 font-medium">{t('invoice.noItems') || 'Нет позиций'}</p>
-                  <p className="text-xs text-gray-400">{t('invoice.clickAddItem') || 'Нажмите \"Добавить позицию\" чтобы начать'}</p>
+                  <p className="text-xs text-gray-400">{t('invoice.clickAddItem') || 'Нажмите "Добавить позицию" чтобы начать'}</p>
                 </div>
               </div>
             ) : (
