@@ -216,7 +216,7 @@ export async function getHabitStats(habit: Habit): Promise<HabitWithStats> {
     const startDate = parseISO(habit.start_date);
     const today = startOfDay(new Date());
     
-    let stats: Partial<HabitWithStats> = {};
+    const stats: Partial<HabitWithStats> = {};
 
     if (habit.type === 'automatic') {
       // Считаем дни с даты начала

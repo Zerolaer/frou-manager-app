@@ -30,7 +30,7 @@ export default function ProjectCreateModal({ open, onClose, userId, onCreated }:
       let createdId = ''
       let createdName = n
       // Try with color first
-      let res = await supabase.from('tasks_projects').insert({ user_id:userId, name:n, color }).select('id,name').single()
+      const res = await supabase.from('tasks_projects').insert({ user_id:userId, name:n, color }).select('id,name').single()
       if (res.error){
         // Fallback: insert without color
         const res2 = await supabase.from('tasks_projects').insert({ user_id:userId, name:n }).select('id,name').single()

@@ -100,7 +100,7 @@ function NotesPageContent() {
     (async () => {
       try {
         // Try with position first (if column exists)
-        let query = supabase
+        const query = supabase
           .from('notes_folders')
           .select('id, name, color');
         
@@ -227,11 +227,12 @@ function NotesPageContent() {
         setEditing(null);
         setModalOpen(true);
         break
-      case 'search':
+      case 'search': {
         // Focus search input
         const searchInput = document.querySelector('input[placeholder*="Search"]') as HTMLInputElement;
         if (searchInput) searchInput.focus();
         break
+      }
       case 'filter':
         setShowFilters(true)
         break

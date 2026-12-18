@@ -13,7 +13,9 @@ describe('Utility Functions', () => {
     });
 
     it('should handle conditional classes', () => {
-      const result = cn('base', false && 'hidden', true && 'visible');
+      const hidden = false
+      const visible = true
+      const result = cn('base', hidden && 'hidden', visible && 'visible');
       expect(result).toContain('base');
       expect(result).toContain('visible');
       expect(result).not.toContain('hidden');

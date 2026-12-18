@@ -57,7 +57,7 @@ export async function rewindSeriesAfterPatternChange(
   newValues: Record<string, unknown>
 ): Promise<void> {
   if (!oldSeries) return
-  // eslint-disable-next-line eqeqeq -- null and undefined mean the same "unset" here
+  // null and undefined mean the same "unset" here (hence != rather than !==)
   const changed = PATTERN_FIELDS.some((k) => k in newValues && (oldSeries[k] ?? null) != (newValues[k] ?? null))
   if (!changed) return
   const yesterday = dayBefore(new Date())

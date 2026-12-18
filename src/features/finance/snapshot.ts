@@ -307,7 +307,7 @@ export async function fetchFinanceSnapshotForAI(
         .range(from, to)
     )
   } catch (error) {
-    throw new Error((error as { message?: string })?.message ?? String(error))
+    throw new Error((error as { message?: string })?.message ?? String(error), { cause: error })
   }
   const entryFlags = buildCategoryHasDirectEntries(allEntries)
   const entriesByCategoryMonth = includeCells ? groupEntriesByCategoryMonth(allEntries) : {}

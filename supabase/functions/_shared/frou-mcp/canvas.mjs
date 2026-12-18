@@ -79,7 +79,7 @@ export function registerCanvasTools({ tool, supabase, z }) {
 
   /** A card sits in at most one group, and a group needs two cards (the app drops smaller ones). */
   function makeSections(existing, groups, resolve) {
-    let sections = existing.map((s) => ({ ...s, nodeIds: [...s.nodeIds] }))
+    const sections = existing.map((s) => ({ ...s, nodeIds: [...s.nodeIds] }))
     for (const g of groups) {
       const nodeIds = [...new Set(g.cards.map(resolve))]
       const same = sections.find((s) => g.title && s.title === g.title)

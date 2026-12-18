@@ -179,7 +179,7 @@ class SupabaseOptimizer {
     callback: (payload: any) => void,
     filters?: Record<string, any>
   ) {
-    let subscription = supabase
+    const subscription = supabase
       .channel(`${table}-changes`)
       .on('postgres_changes', {
         event: '*',

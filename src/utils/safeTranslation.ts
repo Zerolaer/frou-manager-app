@@ -8,33 +8,10 @@ const fallbackTranslator = {
 }
 
 // Safe translation hook that handles missing provider / not-ready i18n
-// Works around issues in Cursor's embedded browser where React might be null
 export function useSafeTranslation() {
-  // Safely read context - handle case when I18nContext is null or provider is missing
-  let ctx = null
-  
-  // Try to use useContext, but handle the case where React might be null
-  // This can happen in lazy-loaded chunks or in Cursor's embedded browser
-  // which handles module loading differently than Chrome
-  try {
-    // Check if React is available by checking if useContext is a function
-    // In Cursor browser, React might be null, causing useContext to fail
-    if (typeof useContextHook === 'function' && I18nContext) {
-      // Wrap in try-catch to handle cases where React internals are null
-      try {
-        ctx = useContextHook(I18nContext)
-      } catch (hookError) {
-        // React internals are null (common in Cursor browser)
-        // Use fallback translator
-        ctx = null
-      }
-    }
-  } catch (error) {
-    // If anything fails (e.g., React is null), use fallback
-    // This is expected in Cursor's embedded browser
-    ctx = null
-  }
-  
+  // Without an I18nextProvider the context is undefined and the fallback below returns keys.
+  const ctx = useContextHook(I18nContext)
+
   // Use fallback if context is null or undefined
   const safeCtx: any = ctx || fallbackTranslator
   

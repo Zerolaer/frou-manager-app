@@ -180,37 +180,20 @@ npm run cap:sync
 
 ---
 
-## 🗄️ Database Setup (IMPORTANT!)
+## 🗄️ Database
 
-Apply indexes for 10-100x performance:
-
-1. **Supabase Dashboard → SQL Editor**
-2. **Run `schema_add_indexes.sql`**
-3. **Run `schema_add_constraints.sql`**
-
-**Details:** See `DATABASE_MIGRATION_GUIDE.md`
-
-**Impact:** Queries will be 10-100x faster! 🚀
+`supabase/migrations` is the source of truth. Apply new migrations with
+`supabase db push --remote`; `scripts/00-release-setup.sql` is the same schema as one
+file for the SQL Editor (regenerate it with `npm run db:bundle`, CI checks it is current).
 
 ---
 
 ## 📚 Documentation
 
-**Start here:**
-- `PROJECT_COMPLETE.md` ⭐ - Complete overview
-- `QUICK_START.md` - Quick reference
-- `README.md` - This file
-
-**Implementation details:**
-- `OPTIMIZATIONS_COMPLETED.md` - Week 4
-- `FEATURES_COMPLETED.md` - Week 3
-- `REFACTORING_SUMMARY.md` - Week 2
-- `WORK_COMPLETED_SUMMARY.md` - Week 1
-
-**Technical guides:**
-- `DATABASE_MIGRATION_GUIDE.md` - DB setup
-- `GIT_COMMIT_GUIDE.md` - How to commit
-- `CHANGELOG.md` - All changes
+- `docs/SUPABASE_AUTH_SETUP.md`: auth redirect URLs and providers
+- `docs/TESTING.md`, `docs/MANUAL_TESTING_CHECKLIST.md`: tests and the manual check before a release
+- `scripts/README.md`: setup bundle and demo seeding
+- `SECURITY.md`: security notes
 
 ---
 
@@ -276,12 +259,13 @@ Notes page → Click "Export" → Choose JSON/Markdown
 
 # 2. Сборка
 npm ci
-npm run lint        # должен быть чистым
+npm run type-check  # 0 ошибок
+npm run lint        # ESLint: 0 ошибок (предупреждения допустимы)
 npm run build       # → dist/
+npm run check:bundle  # бюджет размера JS
 
 # 3. Деплой
-netlify deploy --prod        # Netlify
-vercel --prod                # Vercel
+netlify deploy --prod        # Netlify (заголовки и CSP в netlify.toml)
 # или просто загрузите dist/ на любой статичный хостинг (S3, Nginx, GitHub Pages)
 ```
 

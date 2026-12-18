@@ -114,6 +114,8 @@ export function useMobileTasks(date: Date, activeProject: string) {
         setWeekCounts(counts)
       }
     } finally {
+      // A superseded fetch stays silent, its errors included.
+      // eslint-disable-next-line no-unsafe-finally
       if (fetchGen !== fetchGenRef.current) return
       if (silent) {
         setRefreshing(false)

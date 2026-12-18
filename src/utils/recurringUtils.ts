@@ -29,7 +29,7 @@ export function calculateNextOccurrence(
       }
       break
       
-    case 'monthly':
+    case 'monthly': {
       // Store the current day
       const currentDay = next.getDate()
       next.setMonth(next.getMonth() + interval)
@@ -46,7 +46,8 @@ export function calculateNextOccurrence(
         next.setDate(targetDay)
       }
       break
-      
+    }
+
     case 'yearly':
       next.setFullYear(next.getFullYear() + interval)
       if (monthOfYear !== undefined) {

@@ -1523,7 +1523,7 @@ export function CanvasBoard({
           if (node) {
             const wantDuplicate =
               e.ctrlKey || e.metaKey || cg.duplicateDrag
-            let origins = new Map<string, { x: number; y: number }>()
+            const origins = new Map<string, { x: number; y: number }>()
             if (wantDuplicate) {
               pushHistory()
               const nid = newId()
