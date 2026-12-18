@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'http'
 import { createClient } from '@supabase/supabase-js'
 import { parseFinanceAIPayload } from '../src/features/finance/ai/parse'
 import { buildFinanceAISystemPrompt } from '../src/features/finance/ai/context'
+import { financeChatPrelude } from '../supabase/functions/_shared/finance-ai-core'
 import { consumeAiRateLimit, sanitizeFinanceChatMessages } from '../src/features/finance/ai/sanitizeChat'
 import type { FinanceSnapshot } from '../src/features/finance/ai/types'
 
@@ -100,15 +101,7 @@ export async function handleFinanceAiChat(
 
     const systemPrompt = buildFinanceAISystemPrompt(snapshot, { allowWrites, activeMonthIndex })
     const model = env.OPENAI_MODEL || 'gpt-4o-mini'
-    const prelude = allowWrites
-      ? ([
-          { role: 'user', content: 'Подтверди: отвечаешь одним JSON с полями reply и actions, reply только на русском.' },
-          { role: 'assistant', content: '{"reply":"Понял. Буду отвечать JSON с reply на русском и actions.","actions":[]}' },
-        ] as const)
-      : ([
-          { role: 'user', content: 'Подтверди: будешь отвечать только на русском языке.' },
-          { role: 'assistant', content: 'Да, буду отвечать только на русском языке, используя все категории и правильный текущий месяц из данных.' },
-        ] as const)
+    const prelude = financeChatPrelude(allowWrites)
 
     const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',

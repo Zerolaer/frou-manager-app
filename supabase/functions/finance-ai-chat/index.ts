@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0'
 import { checkAiQuota, fetchOpenAI, isTimeoutError } from '../_shared/ai-guard.ts'
+import { buildFinanceChatSystemPrompt, financeChatPrelude, parseFinanceAIPayload } from '../_shared/finance-ai-core.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -37,53 +38,6 @@ function sanitizeMessages(input: unknown): ChatMessage[] {
   return out
 }
 
-
-function parsePayload(raw: string): { message: string; actions: unknown[] } {
-  const trimmed = raw.trim()
-  const tryParse = (text: string) => {
-    try {
-      return JSON.parse(text) as Record<string, unknown>
-    } catch {
-      return null
-    }
-  }
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const obj =
-    tryParse(fenced?.[1]?.trim() || '') ||
-    tryParse(trimmed) ||
-    (() => {
-      const start = trimmed.indexOf('{')
-      const end = trimmed.lastIndexOf('}')
-      return start >= 0 && end > start ? tryParse(trimmed.slice(start, end + 1)) : null
-    })()
-  if (obj && typeof obj === 'object') {
-    const message = String(obj.reply ?? obj.message ?? obj.text ?? '').trim()
-    const actions = Array.isArray(obj.actions) ? obj.actions : obj.action ? [obj.action] : []
-    if (message || actions.length) {
-      return { message: message || 'Готово.', actions }
-    }
-  }
-  return { message: trimmed, actions: [] }
-}
-
-function buildSystemPrompt(gridContext: string): string {
-  return `Ты — финансовый ассистент Frou Manager. Режим: ТОЛЬКО АНАЛИЗ (read-only).
-
-ЯЗЫК (КРИТИЧНО):
-- Отвечай ИСКЛЮЧИТЕЛЬНО на русском языке.
-- Запрещено отвечать на английском.
-
-ДАННЫЕ:
-- «Текущий месяц» = только из блока КАЛЕНДАРЬ, НЕ лучший месяц по расходам (например Октябрь).
-
-ЗАПИСИ В ЯЧЕЙКАХ (КРИТИЧНО):
-- included=true / [открыто ✓] / чекбокс включён → запись УЧИТЫВАЕТСЯ в итогах.
-- included=false / [закрыто ✗] / чекбокс снят → запись НЕ УЧИТЫВАЕТСЯ — игнорируй при подсчётах.
-- Итоги ячеек и сводные суммы уже без закрытых записей.
-
-ДАННЫЕ СЕТКИ:
-${gridContext}`
-}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -145,16 +99,18 @@ Deno.serve(async (req) => {
     }
 
     const contextText = typeof gridContext === 'string' && gridContext ? gridContext : JSON.stringify(snapshot)
-    const systemPrompt = buildSystemPrompt(contextText.slice(0, MAX_GRID_CONTEXT_CHARS))
-    const prelude = allowWrites
-      ? [
-          { role: 'user', content: 'Подтверди: отвечаешь одним JSON с полями reply и actions, reply только на русском.' },
-          { role: 'assistant', content: '{"reply":"Понял. Буду отвечать JSON с reply на русском и actions.","actions":[]}' },
-        ]
-      : [
-          { role: 'user', content: 'Подтверди: будешь отвечать только на русском языке.' },
-          { role: 'assistant', content: 'Да, буду отвечать только на русском языке, используя правильный текущий месяц из данных.' },
-        ]
+    const snapshotInfo = snapshot as { year?: unknown; temporal?: { reference_month_index?: unknown; calendar_month_index?: unknown } }
+    const year = typeof snapshotInfo.year === 'number' ? snapshotInfo.year : new Date().getUTCFullYear()
+    const monthCandidates = [body.activeMonthIndex, snapshotInfo.temporal?.reference_month_index, snapshotInfo.temporal?.calendar_month_index]
+    const activeMonthIndex =
+      (monthCandidates.find((m) => typeof m === 'number' && m >= 0 && m <= 11) as number | undefined) ?? new Date().getUTCMonth()
+    const systemPrompt = buildFinanceChatSystemPrompt({
+      gridContext: contextText.slice(0, MAX_GRID_CONTEXT_CHARS),
+      allowWrites: allowWrites === true,
+      year,
+      activeMonthIndex,
+    })
+    const prelude = financeChatPrelude(allowWrites === true)
 
     const openaiMessages = [
       { role: 'system', content: systemPrompt },
@@ -168,9 +124,9 @@ Deno.serve(async (req) => {
       {
         model,
         messages: openaiMessages,
-        temperature: allowWrites ? 0.1 : 0.3,
+        temperature: allowWrites === true ? 0.1 : 0.3,
         max_tokens: 1500,
-        ...(allowWrites ? { response_format: { type: 'json_object' } } : {}),
+        ...(allowWrites === true ? { response_format: { type: 'json_object' } } : {}),
       },
       openaiKey
     )
@@ -186,9 +142,10 @@ Deno.serve(async (req) => {
 
     const openaiData = await openaiRes.json()
     const raw = openaiData.choices?.[0]?.message?.content ?? ''
-    const parsed = allowWrites ? parsePayload(raw) : { message: raw, actions: [] }
+    // Actions are only proposals: they are validated here and the client applies them after the user confirms.
+    const parsed = allowWrites === true ? parseFinanceAIPayload(raw) : { reply: raw, actions: [] }
 
-    return new Response(JSON.stringify({ message: parsed.message, actions: parsed.actions }), {
+    return new Response(JSON.stringify({ message: parsed.reply, actions: parsed.actions }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (err) {

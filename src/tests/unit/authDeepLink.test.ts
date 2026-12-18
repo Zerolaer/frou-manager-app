@@ -7,13 +7,22 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/supabaseClient', () => ({ supabase: { auth } }))
 
-import { completeAuthFromDeepLink, isPasswordRecovery, clearPasswordRecovery } from '@/lib/authFlow'
+import {
+  clearPasswordRecovery,
+  completeAuthFromDeepLink,
+  consumeAuthRedirectFromUrl,
+  isPasswordRecovery,
+  markAuthFlowStarted,
+  takeIgnoredAuthLink,
+} from '@/lib/authFlow'
 
 beforeEach(() => {
   auth.exchangeCodeForSession.mockClear()
   auth.setSession.mockClear()
   clearPasswordRecovery()
-  window.location.hash = ''
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/login')
 })
 
 describe('completeAuthFromDeepLink', () => {
@@ -41,5 +50,45 @@ describe('completeAuthFromDeepLink', () => {
     const res = await completeAuthFromDeepLink('https://evil.example/login?code=abc')
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled()
     expect(res.navigateTo).toBe('/login')
+  })
+})
+
+describe('consumeAuthRedirectFromUrl (web)', () => {
+  const tokens = 'access_token=a&refresh_token=r&token_type=bearer'
+
+  it('ignores tokens in a link this browser did not start, and strips them from the URL', async () => {
+    window.history.replaceState(null, '', `/login#${tokens}`)
+    await consumeAuthRedirectFromUrl()
+    expect(auth.setSession).not.toHaveBeenCalled()
+    expect(window.location.hash).toBe('')
+    expect(takeIgnoredAuthLink()).toBe(true)
+    expect(takeIgnoredAuthLink()).toBe(false)
+  })
+
+  it('applies tokens when this browser started the sign-in, once', async () => {
+    markAuthFlowStarted()
+    window.history.replaceState(null, '', `/login#${tokens}`)
+    await consumeAuthRedirectFromUrl()
+    expect(auth.setSession).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r' })
+
+    auth.setSession.mockClear()
+    window.history.replaceState(null, '', `/login#${tokens}`)
+    await consumeAuthRedirectFromUrl()
+    expect(auth.setSession).not.toHaveBeenCalled()
+  })
+
+  it('accepts password-reset links from any device and unlocks the reset page', async () => {
+    window.history.replaceState(null, '', `/reset-password#${tokens}&type=recovery`)
+    await consumeAuthRedirectFromUrl()
+    expect(auth.setSession).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r' })
+    expect(isPasswordRecovery()).toBe(true)
+    expect(window.location.hash).toBe('')
+  })
+
+  it('leaves other hashes alone (project invite tokens)', async () => {
+    window.history.replaceState(null, '', '/invite#token=abc')
+    await consumeAuthRedirectFromUrl()
+    expect(auth.setSession).not.toHaveBeenCalled()
+    expect(window.location.hash).toBe('#token=abc')
   })
 })

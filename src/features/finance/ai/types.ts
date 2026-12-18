@@ -84,11 +84,22 @@ export type FinanceSnapshot = {
   }
 }
 
+export type FinanceAIProposal = {
+  actions: FinanceAIActionPayload[]
+  /** One human-readable line per action, shown before the user confirms. */
+  preview: string[]
+  status: 'pending' | 'applying' | 'applied' | 'cancelled'
+  /** Outcome lines after applying (what was written, what failed). */
+  result?: string[]
+}
+
 export type FinanceChatMessage = {
   id: string
   role: 'user' | 'assistant'
   content: string
   created_at: string
+  /** Changes the assistant proposed; nothing is written until the user confirms. */
+  proposal?: FinanceAIProposal
 }
 
 export type FinanceAIChatRequest = {

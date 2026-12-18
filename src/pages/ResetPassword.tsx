@@ -19,6 +19,7 @@ export default function ResetPassword() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const [accountEmail, setAccountEmail] = useState<string | null>(null)
 
   useEffect(() => {
     let mounted = true
@@ -38,6 +39,7 @@ export default function ResetPassword() {
 
     void supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return
+      setAccountEmail(data.session?.user?.email ?? null)
       if (data.session && (recovery || isPasswordRecovery())) {
         setCanReset(true)
       }
@@ -124,6 +126,12 @@ export default function ResetPassword() {
             >
               {success}
             </div>
+          )}
+
+          {accountEmail && (
+            <p className="mb-3 sm:mb-4 text-xs sm:text-sm text-gray-700 break-all">
+              {t('auth.resetPasswordFor')} <span className="font-medium">{accountEmail}</span>
+            </p>
           )}
 
           <form onSubmit={onSubmit} className="space-y-3 sm:space-y-4 md:space-y-5">

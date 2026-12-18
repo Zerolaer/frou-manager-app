@@ -22,6 +22,7 @@ import Dropdown from '@/components/ui/Dropdown'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
 import { useModalConfirm } from '@/utils/modalConfirm'
 import { MIN_PASSWORD_LENGTH } from '@/lib/passwordPolicy'
+import { changePassword, hasPasswordLogin, sendPasswordChangeCode } from '@/lib/passwordChange'
 import { cn } from '@/lib/utils'
 import '@/settings.css'
 
@@ -118,6 +119,11 @@ export default function Settings() {
   const [userEmail, setUserEmail] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [passwordProofMode, setPasswordProofMode] = useState<'current' | 'code'>('current')
+  const [emailCode, setEmailCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
 
   const [language, setLanguage] = useLocalStorage('frovo_language', 'en')
   const [autoLoadLastPage, setAutoLoadLastPage] = useLocalStorage('frovo_auto_load_last_page', true)
@@ -196,6 +202,32 @@ export default function Settings() {
     }
   }
 
+  const openPasswordEdit = () => {
+    setNewPassword('')
+    setConfirmPassword('')
+    setCurrentPassword('')
+    setEmailCode('')
+    setCodeSent(false)
+    setPasswordError(null)
+    setPasswordProofMode(hasPasswordLogin(user) ? 'current' : 'code')
+    setShowPasswordEdit(true)
+  }
+
+  const handleSendPasswordCode = async () => {
+    setPasswordError(null)
+    setSaving(true)
+    try {
+      const { error } = await sendPasswordChangeCode()
+      if (error) {
+        setPasswordError(t('settings.account.passwordCodeSendFailed'))
+        return
+      }
+      setCodeSent(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSavePassword = async () => {
     if (!newPassword || newPassword !== confirmPassword) {
       await alert(t('settings.account.passwordsDontMatch'), t('common.error'))
@@ -205,15 +237,31 @@ export default function Settings() {
       await alert(t('auth.passwordTooShort'), t('common.error'))
       return
     }
+    const accountEmail = user?.email ?? email
+    if (!accountEmail) return
     setSaving(true)
+    setPasswordError(null)
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword })
-      if (error) throw error
+      const result = await changePassword({
+        email: accountEmail,
+        newPassword,
+        proof: passwordProofMode === 'current' ? { currentPassword } : { emailCode },
+      })
+      if (!result.ok) {
+        setPasswordError(
+          result.reason === 'wrong_current'
+            ? t('settings.account.currentPasswordWrong')
+            : result.reason === 'wrong_code'
+              ? t('settings.account.passwordCodeWrong')
+              : t('errors.unknownError')
+        )
+        return
+      }
       await supabase.auth.signOut({ scope: 'global' })
       window.location.assign('/login')
     } catch (error) {
       console.error('Error updating password:', error)
-      await alert(t('errors.unknownError'), t('common.error'))
+      setPasswordError(t('errors.unknownError'))
     } finally {
       setSaving(false)
     }
@@ -358,7 +406,7 @@ export default function Settings() {
                 label={t('settings.account.password') || 'Password'}
                 description={t('settings.account.passwordDescription') || 'Minimum 8 characters'}
                 actionLabel={t('settings.account.changePassword') || 'Change'}
-                onAction={() => setShowPasswordEdit(true)}
+                onAction={openPasswordEdit}
               />
             </div>
           </div>
@@ -728,7 +776,8 @@ export default function Settings() {
               saving ||
               !newPassword ||
               newPassword !== confirmPassword ||
-              newPassword.length < MIN_PASSWORD_LENGTH,
+              newPassword.length < MIN_PASSWORD_LENGTH ||
+              (passwordProofMode === 'current' ? !currentPassword : !codeSent || !emailCode.trim()),
           },
           {
             label: t('actions.cancel') || 'Cancel',
@@ -737,6 +786,68 @@ export default function Settings() {
         )}
       >
         <div className="space-y-4">
+          {passwordProofMode === 'current' ? (
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                {t('settings.account.currentPassword')}
+              </label>
+              <CoreInput
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoFocus
+              />
+              <button
+                type="button"
+                className="mt-1 text-xs text-gray-500 underline hover:text-gray-800"
+                onClick={() => {
+                  setPasswordError(null)
+                  setPasswordProofMode('code')
+                }}
+              >
+                {t('settings.account.useEmailCodeInstead')}
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="mb-2 text-sm text-gray-700">
+                {t('settings.account.passwordCodeHint', { email: user?.email ?? email ?? '' })}
+              </p>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <CoreInput
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={emailCode}
+                    onChange={(e) => setEmailCode(e.target.value)}
+                    placeholder={t('settings.account.passwordCodePlaceholder')}
+                    disabled={!codeSent}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSendPasswordCode()}
+                  disabled={saving}
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60"
+                >
+                  {codeSent ? t('settings.account.passwordCodeResend') : t('settings.account.passwordCodeSend')}
+                </button>
+              </div>
+              {hasPasswordLogin(user) && (
+                <button
+                  type="button"
+                  className="mt-1 text-xs text-gray-500 underline hover:text-gray-800"
+                  onClick={() => {
+                    setPasswordError(null)
+                    setPasswordProofMode('current')
+                  }}
+                >
+                  {t('settings.account.useCurrentPasswordInstead')}
+                </button>
+              )}
+            </div>
+          )}
           <div>
             <label className="mb-2 block text-sm font-medium text-gray-700">
               {t('settings.account.newPassword') || 'New Password'}
@@ -749,7 +860,7 @@ export default function Settings() {
                 t('settings.account.newPasswordPlaceholder') ||
                 `Enter new password (minimum ${MIN_PASSWORD_LENGTH} characters)`
               }
-              autoFocus
+              autoComplete="new-password"
             />
           </div>
           <div>
@@ -768,6 +879,11 @@ export default function Settings() {
               </p>
             )}
           </div>
+          {passwordError && (
+            <p className="text-sm text-red-600" role="alert">
+              {passwordError}
+            </p>
+          )}
         </div>
       </UnifiedModal>
     </div>

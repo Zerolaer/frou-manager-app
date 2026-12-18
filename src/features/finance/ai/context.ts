@@ -1,4 +1,5 @@
 import type { FinanceSnapshot } from '@/features/finance/ai/types'
+import { buildFinanceChatSystemPrompt } from '../../../../supabase/functions/_shared/finance-ai-core'
 
 const MONTHS_RU = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -153,76 +154,23 @@ export type FinanceAIPromptOptions = {
   activeMonthIndex?: number
 }
 
-const WRITE_RULES = `РЕЖИМ АССИСТЕНТА (МОЖНО МЕНЯТЬ ДАННЫЕ):
-Ответ СТРОГО одним JSON-объектом, без markdown и без текста вокруг:
-{
-  "reply": "короткий ответ пользователю на русском",
-  "actions": []
-}
-
-actions — массив операций. Допустимые op:
-1) set_balance — выставить ИТОГ листовой ячейки. Поля: category_id (предпочтительно), category_name, type ("income"|"expense"), month (1-12), new_total (число), currency (EUR по умолчанию), note.
-   Система сама добавит корректирующую запись, чтобы итог стал new_total.
-2) add_entry — добавить запись в листовую ячейку. Поля: category_id, category_name, type, month, amount (может быть отрицательным), currency, note.
-
-ПРАВИЛА СПИСАНИЯ (КРИТИЧНО):
-- «Потратил X из Swedbank / со счёта / с карты» БЕЗ явной просьбы записать в расходы → ТОЛЬКО изменение этой ячейки.
-  Если было €600, потратил €300 → set_balance new_total=300 (или одна add_entry amount=-300). НЕ создавать расход.
-- Расход создаётся ТОЛЬКО если пользователь ЯВНО просит: «запиши в расходы», «в дополнительные», «купил … запиши трату».
-  Тогда: add_entry в подходящую expense-категорию (amount положительный, note = что купили)
-  И если указан источник (Swedbank) — дополнительно set_balance/списание с этой income-ячейки.
-- Нельзя писать в родительские категории (is_leaf: false).
-- Нельзя создавать категории. Если категория не найдена или неоднозначна — actions: [] и спроси в reply.
-- Не делай сразу set_balance и add_entry на одну и ту же ячейку.
-- Если месяц не назван — используй месяц на экране пользователя.
-- amount/new_total всегда в указанной валюте, по умолчанию EUR.`
-
+/** Same prompt the Edge Function builds (shared module), from this snapshot. */
 export function buildFinanceAISystemPrompt(
   snapshot: FinanceSnapshot,
   options: FinanceAIPromptOptions = {}
 ): string {
-  const textContext = buildFinanceAITextContext(snapshot, 'ru')
   const activeMonthIndex =
     typeof options.activeMonthIndex === 'number' && options.activeMonthIndex >= 0 && options.activeMonthIndex <= 11
       ? options.activeMonthIndex
       : snapshot.temporal.reference_month_index >= 0
         ? snapshot.temporal.reference_month_index
         : snapshot.temporal.calendar_month_index
-  const activeMonthName = MONTHS_RU[activeMonthIndex] ?? String(activeMonthIndex + 1)
-
-  if (options.allowWrites) {
-    return `Ты — финансовый ассистент Frou Manager. Режим: ЗАПИСЬ ДАННЫХ (assistant).
-
-ЯЗЫК (КРИТИЧНО):
-- Поле reply — ИСКЛЮЧИТЕЛЬНО на русском языке.
-
-МЕСЯЦ НА ЭКРАНЕ: ${activeMonthName} ${snapshot.year} (месяц №${activeMonthIndex + 1}). Если пользователь не назвал месяц, пиши в него.
-
-${WRITE_RULES}
-
-ДАННЫЕ СЕТКИ:
-${textContext}`
-  }
-
-  return `Ты — финансовый ассистент Frou Manager. Режим: ТОЛЬКО АНАЛИЗ (read-only).
-
-ЯЗЫК (КРИТИЧНО):
-- Отвечай ИСКЛЮЧИТЕЛЬНО на русском языке.
-- Запрещено отвечать на английском, даже частично.
-- Все заголовки, списки и цифры сопровождай русским текстом.
-
-ДАННЫЕ:
-- Полная сетка: ВСЕ категории доходов и расходов, ВСЕ 12 месяцев.
-- «Текущий месяц» = только месяц из блока КАЛЕНДАРЬ (reference_month), НЕ лучший месяц по расходам/доходам.
-- Родительские категории [сумма подкатегорий] — агрегат детей.
-
-ЗАПИСИ В ЯЧЕЙКАХ (КРИТИЧНО):
-- included=true / [открыто ✓] / чекбокс включён → запись УЧИТЫВАЕТСЯ в итогах.
-- included=false / [закрыто ✗] / чекбокс снят → запись НЕ УЧИТЫВАЕТСЯ — игнорируй при подсчётах.
-- Итоги ячеек и сводные суммы уже без закрытых записей — не добавляй закрытые к открытым.
-
-ДАННЫЕ СЕТКИ:
-${textContext}`
+  return buildFinanceChatSystemPrompt({
+    gridContext: buildFinanceAITextContext(snapshot, 'ru'),
+    allowWrites: options.allowWrites,
+    year: snapshot.year,
+    activeMonthIndex,
+  })
 }
 
 /** @deprecated use buildFinanceAISystemPrompt(snapshot) — finance AI is Russian-only */
