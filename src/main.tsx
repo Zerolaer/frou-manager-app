@@ -18,6 +18,7 @@ import NativeSplashGate from './components/NativeSplashGate'
 import { AuthProvider } from './hooks/useSupabaseAuth'
 import { AppErrorBoundary } from './components/ErrorBoundaries'
 import { installStaleChunkReload } from './lib/staleChunkReload'
+import { initErrorReporting } from './lib/errorReporting'
 
 // Default landing route — eager to avoid a second full-screen loader after auth.
 import Home from './pages/Home'
@@ -28,6 +29,7 @@ const ForgotPassword = lazy(routeImports.forgotPassword)
 const ResetPassword = lazy(routeImports.resetPassword)
 const OAuthConsent = lazy(routeImports.oauthConsent)
 const InviteAccept = lazy(() => import('./pages/InviteAccept'))
+const Legal = lazy(() => import('./pages/Legal'))
 const Finance = lazy(routeImports.finance)
 const Tasks = lazy(routeImports.tasks)
 const Notes = lazy(routeImports.notes)
@@ -140,6 +142,15 @@ const router = createBrowserRouter([
     path: '/invite',
     element: withAuthSuspense(<InviteAccept />),
   },
+  // Public legal pages (linked from sign-up/login, App Store and OAuth provider settings).
+  {
+    path: '/privacy',
+    element: withAuthSuspense(<Legal doc="privacy" />),
+  },
+  {
+    path: '/terms',
+    element: withAuthSuspense(<Legal doc="terms" />),
+  },
   {
     path: '/',
     element: (
@@ -221,3 +232,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </AuthProvider>
   </I18nextProvider>
 )
+
+// Error reporting (no-op without VITE_SENTRY_DSN). Loaded after first paint; earlier errors are buffered.
+window.setTimeout(() => void initErrorReporting(), 1500)

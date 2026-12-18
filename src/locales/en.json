@@ -920,7 +920,9 @@
       "warning": "Deleting your account will permanently remove all your data. This action cannot be undone.",
       "confirm": "Delete Account",
       "subtitle": "Danger zone — irreversible actions.",
-      "signedOut": "Signed out and cleared local data. Contact support to permanently delete the account on the server."
+      "deleting": "Deleting…",
+      "deleted": "Your account and all its data have been permanently deleted.",
+      "failed": "Could not delete the account. Nothing was removed — please try again."
     }
   },
   "canvas": {
@@ -1178,5 +1180,15 @@
     "title": "Page not found",
     "text": "This address doesn't exist or has moved.",
     "home": "Go to home"
+  },
+  "legal": {
+    "back": "Back",
+    "updated": "Last updated",
+    "termsLink": "Terms of Use",
+    "privacyLink": "Privacy Policy",
+    "and": "and",
+    "iAccept": "I accept the",
+    "byContinuing": "By continuing, you accept the",
+    "mustAccept": "Please accept the Terms of Use and Privacy Policy to create an account."
   }
 }

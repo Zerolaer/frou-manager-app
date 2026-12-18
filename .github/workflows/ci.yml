@@ -25,6 +25,9 @@ jobs:
       
       - name: Run TypeScript compiler
         run: npm run type-check
+
+      - name: Check DB setup bundle matches migrations
+        run: npm run db:bundle:check
       
       - name: Check for critical errors
         run: |
@@ -134,7 +137,8 @@ jobs:
 
   e2e-tests:
     name: E2E Tests
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is 26.04, which Playwright 1.57 cannot install Chromium deps for.
+    runs-on: ubuntu-24.04
     needs: build
     
     steps:

@@ -78,6 +78,13 @@ export default defineConfig(({ mode }) => {
             if (id.includes('date-fns')) {
               return 'vendor-date'
             }
+            // Loaded lazily (dynamic import) — keep them out of the eager vendor chunk.
+            if (id.includes('@sentry')) {
+              return 'vendor-sentry'
+            }
+            if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('canvg') || id.includes('fflate')) {
+              return 'vendor-pdf'
+            }
             return 'vendor-other'
           }
         }
