@@ -36,11 +36,12 @@ export function registerWorklinkTools({ tool, supabase, z }) {
     pinned: z.boolean().optional(),
   })
 
-  const allLinks = () =>
+  /** Links in display order; `groupId` (a uuid, or null for ungrouped) narrows them in the query. */
+  const allLinks = (groupId) =>
     fetchAll(() =>
-      supabase
-        .from('worklinks')
-        .select(LINK_FIELDS)
+      (groupId === undefined ? supabase.from('worklinks').select(LINK_FIELDS) : groupId === null
+        ? supabase.from('worklinks').select(LINK_FIELDS).is('group_id', null)
+        : supabase.from('worklinks').select(LINK_FIELDS).eq('group_id', groupId))
         .order('pinned', { ascending: false })
         .order('position', { ascending: true, nullsFirst: false })
         .order('created_at', { ascending: false })
@@ -49,7 +50,7 @@ export function registerWorklinkTools({ tool, supabase, z }) {
 
   /** Insert links into a group, skipping URLs that are already there. */
   async function insertLinks(user, groupId, links) {
-    const existing = new Set((await allLinks()).filter((l) => l.group_id === groupId).map((l) => l.url))
+    const existing = new Set((await allLinks(groupId ?? null)).map((l) => l.url))
     const skipped = []
     const rows = []
     for (const link of links) {
@@ -75,8 +76,8 @@ export function registerWorklinkTools({ tool, supabase, z }) {
     },
     async ({ group_id, search }) => {
       const [groups, links] = await Promise.all([
-        supabase.from('worklinks_groups').select(GROUP_FIELDS).order('position', { ascending: true, nullsFirst: false }).then(unwrap),
-        allLinks(),
+        group_id ? null : supabase.from('worklinks_groups').select(GROUP_FIELDS).order('position', { ascending: true, nullsFirst: false }).then(unwrap),
+        allLinks(group_id),
       ])
       const needle = search?.trim()
       const shown = needle ? links.filter((l) => contains(l.title, needle) || contains(l.url, needle)) : links
