@@ -5,8 +5,10 @@ import NoteCard from '@/components/notes/NoteCard';
 import NoteEditorModal from '@/components/notes/NoteEditorModal';
 import FolderSidebar from '@/components/FolderSidebar';
 import NotesFilterModal, { type NotesFilters } from '@/components/NotesFilterModal';
-import type { Note } from '@/features/notes/types';
-import { createNote, deleteNote, listNotes, togglePin, updateNote } from '@/features/notes/api';
+import type { Note, NoteSummary } from '@/features/notes/types';
+import { hasFullContent } from '@/features/notes/types';
+import { createNote, deleteNote, getNote, listNotes, listNotesForExport, togglePin, updateNote } from '@/features/notes/api';
+import { notifyError } from '@/lib/notify';
 import { VirtualizedGrid } from '@/components/VirtualizedList';
 import { PageErrorBoundary } from '@/components/ErrorBoundaries';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
@@ -26,7 +28,9 @@ function NotesPageContent() {
   const { t } = useSafeTranslation();
   const { userId } = useSupabaseAuth();
   const { confirm } = useModalConfirm();
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [activeFolder, setActiveFolder] = useState<string | null>('ALL');
   const [isLoading, setIsLoading] = useState(false);
@@ -41,7 +45,7 @@ function NotesPageContent() {
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<NotesFilters>({});
   const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Note | null>(null);
+  const [editing, setEditing] = useState<NoteSummary | null>(null);
 
   const reload = useCallback(async () => {
     if (!userId) return;
@@ -49,9 +53,10 @@ function NotesPageContent() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await listNotes('', 'updated_at', activeFolder ?? 'ALL');
+      const { items, hasMore: more } = await listNotes('', 'updated_at', activeFolder ?? 'ALL');
       if (generation !== loadGeneration.current) return;
-      setNotes(data ?? []);
+      setNotes(items);
+      setHasMore(more);
     } catch (err) {
       if (generation !== loadGeneration.current) return;
       const message =
@@ -67,6 +72,27 @@ function NotesPageContent() {
       if (generation === loadGeneration.current) setIsLoading(false);
     }
   }, [userId, activeFolder, t]);
+
+  const loadMore = useCallback(async () => {
+    if (!userId || loadingMore) return;
+    const generation = loadGeneration.current;
+    setLoadingMore(true);
+    try {
+      const { items, hasMore: more } = await listNotes('', 'updated_at', activeFolder ?? 'ALL', { offset: notes.length });
+      if (generation !== loadGeneration.current) return;
+      // A note created meanwhile shifts the pages by one; skip what we already have
+      setNotes((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...items.filter((n) => !seen.has(n.id))];
+      });
+      setHasMore(more);
+    } catch (err) {
+      logger.error('Error loading more notes:', err);
+      notifyError(t('notes.loadError'));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [userId, loadingMore, activeFolder, notes.length, t]);
 
   // Load folders
   useEffect(() => {
@@ -111,71 +137,54 @@ function NotesPageContent() {
 
   // Body class is now managed in App.tsx
 
+  // Save, autosave and delete throw on failure: the editor stays open and tells the user.
   const handleSave = useCallback(async (draft: Partial<Note>, id?: string) => {
-    try {
-      if (!id) {
-        // При создании используем folder_id из draft (выбранный в модальном окне)
-        const created = await createNote(draft);
-        setNotes((prev) => [created, ...prev]);
-        logger.debug('Note created', { id: created.id });
-      } else {
-        const updated = await updateNote(id, draft);
-        setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
-        logger.debug('Note updated', { id });
-      }
-    } catch (error) {
-      logger.error('Error saving note:', error);
+    if (!id) {
+      const created = await createNote(draft);
+      setNotes((prev) => [created, ...prev]);
+      logger.debug('Note created', { id: created.id });
+    } else {
+      const updated = await updateNote(id, draft);
+      setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+      logger.debug('Note updated', { id });
     }
   }, []);
 
-  // Автосохранение без уведомлений
-  const handleAutoSave = useCallback(async (draft: Partial<Note>, id?: string) => {
-    try {
-      if (!id) {
-        // При создании используем folder_id из draft (выбранный в модальном окне)
-        const created = await createNote(draft);
-        setNotes((prev) => [created, ...prev]);
-        logger.debug('Note created');
-      } else {
-        const updated = await updateNote(id, draft);
-        setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
-        // НЕ показываем уведомление при автосохранении
-      }
-    } catch (error) {
-      // Только логируем ошибку автосохранения, не показываем пользователю
-      logger.error('Auto-save failed:', error);
-    }
-  }, []);
+  const handleAutoSave = handleSave;
 
   const handleDelete = useCallback(async (id: string) => {
-    try {
-      await deleteNote(id);
-      setNotes((prev) => prev.filter((n) => n.id !== id));
-      logger.debug('Note deleted');
-    } catch (error) {
-      logger.error('Error deleting note:', error);
-    }
+    await deleteNote(id);
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    logger.debug('Note deleted');
   }, []);
 
-  const handleDeleteNote = useCallback(async (n: Note) => {
-    await handleDelete(n.id);
-  }, [handleDelete]);
+  const handleDeleteNote = useCallback(async (n: NoteSummary) => {
+    try {
+      await handleDelete(n.id);
+    } catch (error) {
+      logger.error('Error deleting note:', error);
+      notifyError(t('notes.deleteFailed'));
+    }
+  }, [handleDelete, t]);
 
-  const handleTogglePin = useCallback(async (n: Note) => {
+  const handleTogglePin = useCallback(async (n: NoteSummary) => {
     try {
       const updated = await togglePin(n.id, !n.pinned);
       setNotes((prev) => prev.map((x) => (x.id === n.id ? updated : x)));
       logger.debug(n.pinned ? 'Pin removed' : 'Note pinned');
     } catch (error) {
       logger.error('Error toggling pin:', error);
+      notifyError(t('notes.saveFailed'));
     }
-  }, []);
+  }, [t]);
 
-  const handleDuplicate = useCallback(async (n: Note) => {
+  const handleDuplicate = useCallback(async (n: NoteSummary) => {
     try {
+      // The list only has a preview; copy the full text
+      const source = hasFullContent(n) ? n : await getNote(n.id);
       const duplicated = await createNote({
         title: `${n.title} (${t('notes.copy')})`,
-        content: n.content,
+        content: source.content,
         folder_id: n.folder_id,
         pinned: false
       });
@@ -183,18 +192,12 @@ function NotesPageContent() {
       logger.debug('Note duplicated');
     } catch (error) {
       logger.error('Error duplicating note:', error);
+      notifyError(t('notes.saveFailed'));
     }
   }, [t]);
 
 
-  const handleEditNote = useCallback((note: Note) => {
-    console.log('✏️ Opening note for editing:', { 
-      id: note.id, 
-      title: note.title,
-      hasContent: !!note.content,
-      contentLength: note.content?.length,
-      content: note.content?.substring(0, 100)
-    });
+  const handleEditNote = useCallback((note: NoteSummary) => {
     setEditing(note);
     setModalOpen(true);
   }, []);
@@ -206,13 +209,16 @@ function NotesPageContent() {
       t('notes.exportTitle')
     )
     
-    const notesToExport = activeFolder === 'ALL' 
-      ? notes 
-      : notes.filter(n => n.folder_id === activeFolder)
-    
-    downloadNotes(notesToExport, exportFormat ? 'json' : 'markdown')
-    logger.debug('Notes exported', { format: exportFormat ? 'json' : 'markdown', count: notesToExport.length })
-  }, [notes, activeFolder, t])
+    try {
+      // The list holds previews of the first pages only; export reads every note in full
+      const notesToExport = await listNotesForExport(activeFolder)
+      downloadNotes(notesToExport, exportFormat ? 'json' : 'markdown')
+      logger.debug('Notes exported', { format: exportFormat ? 'json' : 'markdown', count: notesToExport.length })
+    } catch (error) {
+      logger.error('Error exporting notes:', error)
+      notifyError(t('notes.loadError'))
+    }
+  }, [activeFolder, t])
 
   // SubHeader actions handler
   const handleSubHeaderAction = useCallback((action: string) => {
@@ -250,13 +256,14 @@ function NotesPageContent() {
   }, [handleSubHeaderAction])
 
   // Apply filters to notes
-  const applyNotesFilters = useCallback((notesList: Note[]): Note[] => {
+  const applyNotesFilters = useCallback((notesList: NoteSummary[]): NoteSummary[] => {
     return notesList.filter(note => {
       // Pinned filter
       if (filters.pinned && !note.pinned) return false
       
       // Has content filter
-      if (filters.hasContent && (!note.content || !note.content.trim())) return false
+      const text = note.content ?? note.content_preview ?? ''
+      if (filters.hasContent && !text.trim()) return false
       
       return true
     })
@@ -306,7 +313,7 @@ function NotesPageContent() {
             itemHeight={200}
             containerHeight={600}
             renderItem={(note, index) => {
-              const noteData = note as Note;
+              const noteData = note as NoteSummary;
               const folder = noteData.folder_id ? folderMap.get(noteData.folder_id) : null;
               return (
                 <NoteCard
@@ -320,7 +327,7 @@ function NotesPageContent() {
                 />
               );
             }}
-            keyExtractor={(note) => (note as Note).id}
+            keyExtractor={(note) => (note as NoteSummary).id}
             gap={16}
             className="p-4"
           />
@@ -340,6 +347,18 @@ function NotesPageContent() {
                 />
               );
             })}
+          </div>
+        )}
+        {!isLoading && !error && hasMore && (
+          <div className="flex justify-center p-4">
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+              className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            >
+              {loadingMore ? t('notes.loading') : t('notes.loadMore')}
+            </button>
           </div>
         )}
       </div>

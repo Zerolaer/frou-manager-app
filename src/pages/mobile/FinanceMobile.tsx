@@ -16,13 +16,12 @@ import MobileCellEditor from '@/components/mobile/MobileCellEditor'
 import MobileFinanceCategoryRow from '@/components/mobile/MobileFinanceCategoryRow'
 import { Skeleton } from '@/components/ui/Skeleton'
 import FinanceChatPanel from '@/components/finance/FinanceChatPanel'
-import { FINANCE_TYPES, MONTHS_IN_YEAR } from '@/lib/constants'
 import { useFinanceCache } from '@/hooks/useFinanceCache'
 import { usePullToRefresh } from '@/hooks/usePullToRefresh'
-import { convertToEUR, initializeExchangeRates } from '@/utils/currency'
+import { initializeExchangeRates } from '@/utils/currency'
+import { buildFinanceCategoryRows, fetchFinanceEntriesForYear, type FinanceCategoryRow } from '@/features/finance/yearData'
 import {
   computeDescendantSums,
-  buildCategoryHasDirectEntries,
   toFinanceCacheCat,
   buildChildrenMap,
 } from '@/features/finance/utils'
@@ -158,63 +157,30 @@ export default function FinanceMobile() {
       if (!userId) return
       if (!dataReadyRef.current) setLoading(true)
       try {
-        await initializeExchangeRates()
-        const [catsRes, entriesRes] = await Promise.all([
+        // Rates load alongside the data; totals are recomputed below if today's rates differ
+        const ratesChanged = initializeExchangeRates()
+        const [catsRes, entries] = await Promise.all([
           supabase.from('finance_categories').select('id,name,type,parent_id').order('created_at'),
-          supabase
-            .from('finance_entries')
-            .select('category_id,month,amount,currency,included')
-            .eq('year', currentYear),
+          fetchFinanceEntriesForYear(currentYear),
         ])
         if (signal?.aborted) return
-        if (catsRes.error || entriesRes.error) {
-          logger.error('Error loading finance data', catsRes.error || entriesRes.error)
+        if (catsRes.error) {
+          logger.error('Error loading finance data', catsRes.error)
           return
         }
 
-        const cats = catsRes.data || []
-        const entries = entriesRes.data || []
-        const byId: Record<string, number[]> = {}
-        const entryFlags = buildCategoryHasDirectEntries(entries)
-        cats.forEach((c) => {
-          byId[c.id] = Array(MONTHS_IN_YEAR).fill(0)
-        })
-        entries.forEach((e) => {
-          if (!e.included) return
-          const idx = Math.min(11, Math.max(0, (e.month as number) - 1))
-          const id = e.category_id as string
-          if (!byId[id]) byId[id] = Array(MONTHS_IN_YEAR).fill(0)
-          const currency = (e.currency || 'EUR') as 'EUR' | 'USD' | 'GEL'
-          byId[id][idx] += convertToEUR(Number(e.amount) || 0, currency)
-        })
-
-        const nextIncome = cats
-          .filter((c) => c.type === FINANCE_TYPES.INCOME)
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            type: 'income' as const,
-            parent_id: c.parent_id,
-            values: byId[c.id] || Array(MONTHS_IN_YEAR).fill(0),
-            hasDirectEntries: !!entryFlags[c.id],
-          }))
-        const nextExpenses = cats
-          .filter((c) => c.type === FINANCE_TYPES.EXPENSE)
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            type: 'expense' as const,
-            parent_id: c.parent_id,
-            values: byId[c.id] || Array(MONTHS_IN_YEAR).fill(0),
-            hasDirectEntries: !!entryFlags[c.id],
-          }))
-
-        if (!signal?.aborted) {
+        const cats = (catsRes.data || []) as FinanceCategoryRow[]
+        const apply = () => {
+          const { income: nextIncome, expense: nextExpenses } = buildFinanceCategoryRows(cats, entries)
           setIncome(nextIncome)
           setExpenses(nextExpenses)
           dataReadyRef.current = true
           persistCache(nextIncome, nextExpenses)
         }
+        apply()
+        ratesChanged.then((changed) => {
+          if (changed && !signal?.aborted) apply()
+        })
       } catch (error) {
         if (!signal?.aborted) logger.error('Error loading finance data', error)
       } finally {

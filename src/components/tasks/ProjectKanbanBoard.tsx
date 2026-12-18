@@ -26,6 +26,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Plus, Repeat } from 'lucide-react'
 import { supabase } from '@/lib/supabaseClient'
 import { logger } from '@/lib/monitoring'
+import { fetchAllPages } from '@/lib/supabasePaging'
 import { TASK_PROJECT_ALL, TASK_STATUSES } from '@/lib/constants'
 import { getPriorityColor, getPriorityText } from '@/lib/taskHelpers'
 import { formatTagWithTime, hasTagOrTime } from '@/lib/scheduledTime'
@@ -41,6 +42,9 @@ type BoardTask = TaskItem & { board_status?: BoardStatus | null; board_position?
 type Columns = Record<BoardStatus, BoardTask[]>
 
 const POSITION_STEP = 1000
+
+/** The done column shows this many most recently finished tasks. */
+export const KANBAN_DONE_LIMIT = 300
 
 const emptyColumns = (): Columns => ({ backlog: [], todo: [], in_progress: [], done: [] })
 
@@ -102,6 +106,8 @@ export default function ProjectKanbanBoard({
   const [columns, setColumns] = React.useState<Columns>(emptyColumns)
   const [loading, setLoading] = React.useState(true)
   const [schemaMissing, setSchemaMissing] = React.useState(false)
+  /** True when the done column holds only the newest KANBAN_DONE_LIMIT tasks. */
+  const [doneLimited, setDoneLimited] = React.useState(false)
   const [activeId, setActiveId] = React.useState<string | null>(null)
   /** Local reload after a failed save / cancelled drag. */
   const [reloadTick, setReloadTick] = React.useState(0)
@@ -122,19 +128,45 @@ export default function ProjectKanbanBoard({
       const columnsList: string =
         'id,project_id,title,description,date,position,priority,tag,scheduled_time,todos,status,recurring_task_id,board_status,board_position,tasks_projects(name)' +
         (sharedRole ? ',created_by' : '')
-      let q = supabase
-        .from('tasks_items')
-        .select(columnsList)
-        // Recurring series generate future instances — keep only those already due.
-        .or(`recurring_task_id.is.null,date.lte.${today}`)
-        .order('date', { ascending: true })
-        .order('position', { ascending: true })
-        .limit(1000)
-      if (activeProject !== TASK_PROJECT_ALL) q = q.eq('project_id', activeProject)
-      // Personal boards must not mix in tasks from projects shared with me.
-      if (!sharedRole) q = q.eq('user_id', userId)
+      const base = () => {
+        let q = supabase
+          .from('tasks_items')
+          .select(columnsList)
+          // Recurring series generate future instances — keep only those already due.
+          .or(`recurring_task_id.is.null,date.lte.${today}`)
+        if (activeProject !== TASK_PROJECT_ALL) q = q.eq('project_id', activeProject)
+        // Personal boards must not mix in tasks from projects shared with me.
+        if (!sharedRole) q = q.eq('user_id', userId)
+        return q
+      }
 
-      const { data, error } = await q
+      // Open tasks: all of them, read in pages (one select stops at PostgREST's 1000-row cap).
+      // Done tasks: only the most recently finished ones; old done tasks would otherwise grow
+      // the board without bound.
+      let data: any[] | null = null
+      let error: any = null
+      try {
+        const [open, done] = await Promise.all([
+          fetchAllPages<any>((from, to) =>
+            base()
+              .neq('status', TASK_STATUSES.CLOSED)
+              .order('date', { ascending: true })
+              .order('position', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
+          base()
+            .eq('status', TASK_STATUSES.CLOSED)
+            .order('updated_at', { ascending: false })
+            .order('id', { ascending: true })
+            .limit(KANBAN_DONE_LIMIT),
+        ])
+        if (done.error) throw done.error
+        data = [...open, ...(done.data || [])]
+        if (!cancelled && gen === fetchGenRef.current) setDoneLimited((done.data?.length ?? 0) >= KANBAN_DONE_LIMIT)
+      } catch (e) {
+        error = e
+      }
       if (cancelled || gen !== fetchGenRef.current) return
 
       if (error) {
@@ -318,6 +350,11 @@ export default function ProjectKanbanBoard({
             emptyLabel={t('tasks.kanban.empty')}
             addLabel={t('tasks.kanban.addTask')}
             onAdd={readOnly ? undefined : () => onAddTask(status)}
+            footnote={
+              status === 'done' && doneLimited
+                ? t('tasks.kanban.doneLimited', { count: KANBAN_DONE_LIMIT })
+                : undefined
+            }
             renderCard={(task) => (
               <SortableKanbanCard
                 key={task.id}
@@ -359,6 +396,7 @@ function KanbanColumn({
   emptyLabel,
   addLabel,
   onAdd,
+  footnote,
   renderCard,
 }: {
   status: BoardStatus
@@ -369,6 +407,8 @@ function KanbanColumn({
   addLabel: string
   /** Absent on a read-only board. */
   onAdd?: () => void
+  /** Small caption under the cards, e.g. that older done tasks are not shown. */
+  footnote?: string
   renderCard: (task: BoardTask) => React.ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status })
@@ -401,6 +441,7 @@ function KanbanColumn({
               {emptyLabel}
             </button>
           )}
+          {footnote && <p className="kanban-col__footnote">{footnote}</p>}
         </div>
       </SortableContext>
     </section>

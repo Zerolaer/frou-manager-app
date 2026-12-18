@@ -28,6 +28,10 @@ import { sendCanvasAILayout } from '@/features/canvas/ai/client'
 import { compileGeneratedBoard } from '@/features/canvas/ai/compileGeneratedBoard'
 import { CanvasAiPromptModal } from '@/components/canvas/CanvasAiPromptModal'
 import { useCanvasTaskLink } from '@/components/canvas/useCanvasTaskLink'
+import { createDebouncedTask, type DebouncedTask } from '@/lib/debouncedTask'
+import { usePageHide } from '@/hooks/usePageHide'
+import { logger } from '@/lib/monitoring'
+import { boardContentSignature, readStoredViewport, writeStoredViewport } from '@/features/canvas/persistence'
 import { ModalButton } from '@/components/ui/ModalSystem'
 import { badgeVariants } from '@/components/ui/badge'
 import {
@@ -410,7 +414,10 @@ export function CanvasBoard({
   const [aiError, setAiError] = useState<string | null>(null)
   const [nodes, setNodes] = useState<CanvasNode[]>(initialBoard.nodes)
   const [edges, setEdges] = useState<CanvasEdge[]>(initialBoard.edges)
-  const [viewport, setViewport] = useState<Viewport>(initialBoard.viewport)
+  // Pan/zoom is per device and lives in localStorage: moving around must not rewrite board_state
+  const [viewport, setViewport] = useState<Viewport>(
+    () => readStoredViewport(projectId) ?? initialBoard.viewport
+  )
   const [sections, setSections] = useState<CanvasSection[]>(
     initialBoard.sections ?? []
   )
@@ -431,7 +438,10 @@ export function CanvasBoard({
   const viewportRef = useRef<HTMLDivElement>(null)
   const viewportStateRef = useRef(viewport)
   const edgeDraftRef = useRef<EdgeDraft | null>(null)
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Signature of the content last handed to onPersist; equal content is not saved again. */
+  const lastPersistedSigRef = useRef<string | null>(null)
+  const onPersistRef = useRef(onPersist)
+  onPersistRef.current = onPersist
   const panRef = useRef<{
     startClientX: number
     startClientY: number
@@ -540,6 +550,7 @@ export function CanvasBoard({
       const next = boardWithTask(nodeId, taskId)
       nodesRef.current = next.nodes
       setNodes(withTaskLinks)
+      lastPersistedSigRef.current = boardContentSignature(next)
       onPersist(projectId, next)
     },
     [boardWithTask, withTaskLinks, onPersist, projectId]
@@ -653,9 +664,34 @@ export function CanvasBoard({
     return () => window.removeEventListener('pointermove', onMove)
   }, [postDragLeaveWatch, selectedIds])
 
-  const persist = useCallback(() => {
-    onPersist(projectId, { nodes, edges, viewport, sections })
-  }, [projectId, nodes, edges, viewport, sections, onPersist])
+  /** Hands a board to the page's save queue and remembers it as saved content. */
+  const persistBoard = useCallback(
+    (board: CanvasBoardState) => {
+      lastPersistedSigRef.current = boardContentSignature(board)
+      onPersistRef.current(projectId, board)
+    },
+    [projectId]
+  )
+
+  const saverRef = useRef<DebouncedTask | null>(null)
+  if (!saverRef.current) {
+    saverRef.current = createDebouncedTask(() => {
+      const board: CanvasBoardState = {
+        nodes: nodesRef.current,
+        edges: edgesRef.current,
+        viewport: viewportStateRef.current,
+        sections: sectionsRef.current,
+      }
+      const sig = boardContentSignature(board)
+      if (lastPersistedSigRef.current === null) {
+        // First run after opening: what we loaded is what the server has
+        lastPersistedSigRef.current = boardContentSignature(initialBoard)
+      }
+      if (sig === lastPersistedSigRef.current) return
+      return async () => persistBoard(board)
+    }, 400)
+  }
+  const saver = saverRef.current
 
   const applyGeneratedBoard = useCallback(
     (board: CanvasBoardState) => {
@@ -742,10 +778,7 @@ export function CanvasBoard({
   const flushSaveAndExitCardEdit = useCallback(
     (nodeId: string) => {
       pushHistory()
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-      }
+      saver.cancel()
       const titleInput = document.querySelector<HTMLInputElement>(
         `[data-card-title="${nodeId}"]`
       )
@@ -762,11 +795,11 @@ export function CanvasBoard({
           }
         })
         queueMicrotask(() => {
-          onPersist(projectId, {
+          persistBoard({
             nodes: next,
-            edges,
-            viewport,
-            sections,
+            edges: edgesRef.current,
+            viewport: viewportStateRef.current,
+            sections: sectionsRef.current,
           })
         })
         return next
@@ -776,7 +809,7 @@ export function CanvasBoard({
       setPostDragLeaveWatch(false)
       ;(document.activeElement as HTMLElement | null)?.blur()
     },
-    [pushHistory, projectId, edges, viewport, sections, onPersist]
+    [pushHistory, saver, persistBoard]
   )
 
   /** После загрузки доски подогнать высоты карточек под текст (без скролла внутри) */
@@ -809,16 +842,26 @@ export function CanvasBoard({
     }
   }, [])
 
+  // Content changes are saved 400 ms after the last edit (viewport changes are not content)
   useEffect(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = setTimeout(() => {
-      persist()
-      saveTimerRef.current = null
-    }, 400)
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    }
-  }, [nodes, edges, viewport, sections, persist])
+    saver.schedule()
+  }, [nodes, edges, sections, saver])
+
+  // Leaving the board or the page: hand over what's pending instead of dropping it
+  useEffect(
+    () => () => {
+      saver.flush().catch((e) => logger.error('canvas flush on unmount', e))
+    },
+    [saver]
+  )
+  usePageHide(() => {
+    saver.flush().catch((e) => logger.error('canvas flush on page hide', e))
+  })
+
+  useEffect(() => {
+    const timer = setTimeout(() => writeStoredViewport(projectId, viewport), 300)
+    return () => clearTimeout(timer)
+  }, [projectId, viewport])
 
   const { w: worldW, h: worldH } = useMemo(() => worldSize(nodes), [nodes])
 

@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import { useState, useEffect, useCallback, Suspense } from 'react'
-import { AppErrorBoundary } from './components/ErrorBoundaries'
+import { AppErrorBoundary, RouteErrorBoundary } from './components/ErrorBoundaries'
+import Toaster from './components/Toaster'
 import { SkipLinks } from './components/AccessibleComponents'
 import PageRouteFallback from './components/PageRouteFallback'
 import { useMobileDetection } from './hooks/useMobileDetection'
@@ -232,15 +233,19 @@ export default function App(){
             window.dispatchEvent(new CustomEvent('tasks-projects-filter-change', { detail: projectIds }))
           }}
         >
-          <Suspense fallback={<PageRouteFallback />}>
-            <Outlet />
-          </Suspense>
+          {/* One page crashing (or failing to load its chunk) must not blank the whole app */}
+          <RouteErrorBoundary pathname={location.pathname}>
+            <Suspense fallback={<PageRouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </RouteErrorBoundary>
         </AppContentFrame>
         {showMobileBottomNav && <BottomNav />}
       </div>
         <KeyboardShortcuts />
         <OfflineSupport />
         <PWAInstallPrompt />
+        <Toaster />
       </ModalConfirmProvider>
     </AppErrorBoundary>
   )

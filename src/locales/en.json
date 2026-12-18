@@ -201,7 +201,8 @@
       "promptSavings": "How can I increase savings?",
       "promptSpendAccount": "Spent 300 euros from Swedbank",
       "promptSpendAndRecord": "Bought a phone for 300 euros from Swedbank, record as extra expense"
-    }
+    },
+    "pasteFailed": "Couldn't paste into the cell. Nothing was changed; please try again."
   },
   "tasks": {
     "view": {
@@ -219,7 +220,8 @@
       "addTask": "Add task",
       "empty": "Add task",
       "migrationTitle": "Database update required",
-      "migrationText": "The kanban board needs new task fields. Apply this migration in Supabase and reload the page:"
+      "migrationText": "The kanban board needs new task fields. Apply this migration in Supabase and reload the page:",
+      "doneLimited": "Showing the {{count}} most recently completed tasks"
     },
     "months": {
       "jan": "Jan",
@@ -451,7 +453,14 @@
     "filterNotes": "Filter notes",
     "showOnlyPinned": "Pinned only",
     "showOnlyWithContent": "With content only",
-    "searchInContent": "Search in content"
+    "searchInContent": "Search in content",
+    "loadMore": "Load more",
+    "saveFailed": "Couldn't save the note. Check your connection and try again.",
+    "saveFailedOnClose": "Your latest changes aren't saved yet. Try again, or close once more to discard them.",
+    "deleteFailed": "Couldn't delete the note. Please try again.",
+    "notSaved": "Not saved",
+    "loadingNote": "Loading note…",
+    "loadNoteError": "Couldn't load this note. Close it and try again."
   },
   "projects": {
     "newProject": "New Project",
@@ -993,7 +1002,9 @@
       "replaceConfirm": "Replace the current board with the generated project map? You can undo afterwards.",
       "replaceTitle": "Replace board",
       "errorGeneric": "Could not generate a project map. Try a more specific prompt."
-    }
+    },
+    "notSaved": "Changes on this board aren't saved.",
+    "retrySave": "Retry"
   },
   "habits": {
     "createHabit": "Create Habit",
@@ -1155,6 +1166,20 @@
     "loadFailed": "Could not load the access request. Start connecting again.",
     "decisionFailed": "Could not save your decision. Please try again.",
     "redirecting": "Returning you to the app…"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong on this page",
+    "text": "The rest of the app still works. Try again or reload the page.",
+    "updateTitle": "A new version is available",
+    "updateText": "This page couldn't load because the app was updated. Reload to continue.",
+    "details": "Error details (development only)",
+    "retry": "Try again",
+    "reload": "Reload page"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "text": "This address doesn't exist or has moved.",
+    "home": "Go to home"
   },
   "legal": {
     "back": "Back",
