@@ -11,6 +11,7 @@ type Row = Record<string, any>
 
 function fakeSupabase() {
   const tables: Record<string, Row[]> = {}
+  const queries: Record<string, string[]> = {} // selected columns per table, in call order
   const from = (name: string) => {
     const rows = (tables[name] ||= [])
     const filters: Array<(r: Row) => boolean> = []
@@ -19,6 +20,8 @@ function fakeSupabase() {
     let payload: any
     let window: [number, number] | null = null
     let one: 'single' | 'maybe' | null = null
+    let wantCount = false
+    const queried: string[] = (queries[name] ||= [])
 
     const run = () => {
       let out: Row[]
@@ -37,14 +40,17 @@ function fakeSupabase() {
       for (const [column, ascending] of [...sorts].reverse()) {
         out.sort((a, b) => (a[column] > b[column] ? 1 : a[column] < b[column] ? -1 : 0) * (ascending ? 1 : -1))
       }
+      const count = out.length
       if (window) out = out.slice(window[0], window[1] + 1)
       out = structuredClone(out)
+      // Generated column in public.notes
+      if (name === 'notes') for (const r of out) r.content_preview = String(r.content ?? '').slice(0, 600)
       if (one === 'single' && out.length !== 1) return { data: null, error: new Error('not exactly one row') }
-      return { data: one ? (out[0] ?? null) : out, error: null }
+      return { data: one ? (out[0] ?? null) : out, error: null, ...(wantCount ? { count } : {}) }
     }
 
     const builder: any = {
-      select: () => builder,
+      select: (columns?: string, opts?: { count?: string }) => (queried.push(columns ?? '*'), (wantCount = !!opts?.count), builder),
       insert: (value: any) => ((mode = 'insert'), (payload = value), builder),
       update: (value: any) => ((mode = 'update'), (payload = value), builder),
       delete: () => ((mode = 'delete'), builder),
@@ -89,7 +95,7 @@ function fakeSupabase() {
     }
     return { data: args.p_entries.length, error: null }
   }
-  return { from, rpc, tables, failRpcOnce: () => (failNextRpc = true) }
+  return { from, rpc, tables, queries, failRpcOnce: () => (failNextRpc = true) }
 }
 
 let db: ReturnType<typeof fakeSupabase>
@@ -141,6 +147,19 @@ describe('work links', () => {
     expect((await raw('create_link_group', { name: 'Bad', links: [{ url: 'javascript:alert(1)' }] })).isError).toBe(true)
     expect((await call('list_worklinks')).groups).toHaveLength(1)
   })
+
+  it('lists one group without reading the others', async () => {
+    const a = await call('create_link_group', { name: 'A', links: [{ url: 'a.com' }] })
+    await call('create_link_group', { name: 'B', links: [{ url: 'b.com' }] })
+    await call('add_links', { links: [{ url: 'loose.com' }] })
+    const one = await call('list_worklinks', { group_id: a.group.id })
+    expect(one.links.map((l: Row) => l.url)).toEqual(['https://a.com/'])
+    const all = await call('list_worklinks')
+    expect(all.groups.map((g: Row) => g.links.length)).toEqual([1, 1])
+    expect(all.ungrouped.map((l: Row) => l.url)).toEqual(['https://loose.com/'])
+    // a duplicate check in the ungrouped list only looks at ungrouped links
+    expect((await call('add_links', { links: [{ url: 'a.com' }, { url: 'loose.com' }] })).skipped_duplicates).toEqual(['https://loose.com/'])
+  })
 })
 
 describe('notes', () => {
@@ -158,6 +177,32 @@ describe('notes', () => {
     db.tables.notes[0].content = '<div class="keep">first</div>'
     await call('update_note', { note_id: note.id, append: 'second' })
     expect(db.tables.notes[0].content).toBe('<div class="keep">first</div><div>second</div>')
+  })
+
+  it('lists a page of previews without reading full texts, and searches the Markdown', async () => {
+    const folder = await call('create_note_folder', { name: 'Work' })
+    for (let i = 0; i < 5; i++) await call('create_note', { title: `n${i}`, content: `**bold ${i}** text`, folder_id: folder.id })
+    await call('create_note', { title: 'loose', content: 'other' })
+    db.queries.notes = []
+    const page = await call('list_notes', { folder_id: folder.id, limit: 2 })
+    expect(page.total).toBe(5)
+    expect(page.notes).toHaveLength(2)
+    expect(page.notes[0].preview).toMatch(/^\*\*bold \d\*\* text$/)
+    expect(page.notes[0]).not.toHaveProperty('content_preview')
+    expect(db.queries.notes.some((c) => /(^|,)content(,|$)/.test(c))).toBe(false)
+    expect((await call('list_notes', { folder_id: null })).notes.map((n: Row) => n.title)).toEqual(['loose'])
+    // `strong` is in the stored HTML but not in what the user reads
+    expect((await call('list_notes', { search: 'strong' })).total).toBe(0)
+    expect((await call('list_notes', { search: 'BOLD 3' })).notes.map((n: Row) => n.title)).toEqual(['n3'])
+    const folders = await call('list_note_folders')
+    expect(folders).toMatchObject({ folders: [{ notes: 5 }], notes_without_folder: 1 })
+  })
+
+  it('drops a tag cut off at the end of the stored preview', async () => {
+    const note = await call('create_note', { title: 'long', content: 'x' })
+    db.tables.notes.find((n) => n.id === note.id)!.content = `<div>${'a'.repeat(590)}<a href="https://exa`
+    const [listed] = (await call('list_notes', {})).notes
+    expect(listed.preview).toBe('a'.repeat(200))
   })
 })
 
@@ -274,5 +319,20 @@ describe('tasks', () => {
     const updated = await call('update_task', { task_id: task.id, checklist: [{ ...task.todos[0], done: true }], column: 'done' })
     expect(updated).toMatchObject({ status: 'closed', todos: [{ done: true }] })
     expect((await call('delete_tasks', { task_ids: [task.id] })).deleted).toBe(1)
+  })
+
+  it('returns one page with the full count, and searches title, description and tag', async () => {
+    const tasks = Array.from({ length: 7 }, (_, i) => ({ title: `Task ${i}`, date: `2026-12-1${i}` }))
+    tasks[4].title = 'Купить хлеб'
+    await call('create_tasks', { tasks })
+    db.tables.tasks_items[5].tag = 'ХЛЕБ'
+    const page = await call('list_tasks', { limit: 3 })
+    expect(page).toMatchObject({ total: 7, truncated: true })
+    expect(page.tasks.map((t: Row) => t.title)).toEqual(['Task 0', 'Task 1', 'Task 2'])
+    const found = await call('list_tasks', { search: 'хлеб', limit: 1 })
+    expect(found).toMatchObject({ total: 2, truncated: true })
+    expect(found.tasks.map((t: Row) => t.title)).toEqual(['Купить хлеб'])
+    expect(found.tasks[0]).toHaveProperty('todos')
+    expect((await call('list_tasks', { search: 'nothing' })).tasks).toEqual([])
   })
 })

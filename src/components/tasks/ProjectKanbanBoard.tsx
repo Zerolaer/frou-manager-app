@@ -31,6 +31,7 @@ import { TASK_PROJECT_ALL, TASK_STATUSES } from '@/lib/constants'
 import { getPriorityColor, getPriorityText } from '@/lib/taskHelpers'
 import { formatTagWithTime, hasTagOrTime } from '@/lib/scheduledTime'
 import { useSafeTranslation } from '@/utils/safeTranslation'
+import { planKanbanPositions } from '@/lib/kanbanOrder'
 import type { TaskItem, Todo } from '@/types/shared'
 
 type Locale = typeof enUS
@@ -41,7 +42,6 @@ export type BoardStatus = (typeof BOARD_STATUSES)[number]
 type BoardTask = TaskItem & { board_status?: BoardStatus | null; board_position?: number | null }
 type Columns = Record<BoardStatus, BoardTask[]>
 
-const POSITION_STEP = 1000
 
 /** The done column shows this many most recently finished tasks. */
 export const KANBAN_DONE_LIMIT = 300
@@ -258,11 +258,13 @@ export default function ProjectKanbanBoard({
   }
 
   const persist = async (status: BoardStatus, list: BoardTask[], movedId: string, statusChanged: boolean) => {
+    // Usually only the dropped card changes: it takes a position between its neighbours.
+    const positions = planKanbanPositions(list, movedId)
     const updates: Array<{ id: string; patch: Record<string, unknown> }> = []
-    list.forEach((task, i) => {
-      const pos = (i + 1) * POSITION_STEP
+    list.forEach((task) => {
       const patch: Record<string, unknown> = {}
-      if (task.board_position !== pos) patch.board_position = pos
+      const pos = positions.get(task.id)
+      if (pos !== undefined) patch.board_position = pos
       if (task.id === movedId && statusChanged) {
         patch.board_status = status
         patch.status = status === 'done' ? TASK_STATUSES.CLOSED : TASK_STATUSES.OPEN
@@ -272,11 +274,12 @@ export default function ProjectKanbanBoard({
     if (!updates.length) return
 
     // Optimistic local state
+    const patchById = new Map(updates.map((u) => [u.id, u.patch]))
     setColumns((prev) => ({
       ...prev,
-      [status]: prev[status].map((task, i) => {
-        const u = updates.find((x) => x.id === task.id)
-        return u ? ({ ...task, ...u.patch, board_position: (i + 1) * POSITION_STEP } as BoardTask) : task
+      [status]: prev[status].map((task) => {
+        const patch = patchById.get(task.id)
+        return patch ? ({ ...task, ...patch } as BoardTask) : task
       }),
     }))
 

@@ -3,7 +3,8 @@ import { htmlToMarkdown, markdownToHtml } from './markdown.mjs'
 import { DESTRUCTIVE, READ, WRITE, contains, defined, deleteByIds, fetchAll, getOrThrow, nextPosition, unwrap } from './util.mjs'
 
 const FOLDER_FIELDS = 'id,name,color,position,created_at'
-const NOTE_FIELDS = 'id,folder_id,title,content,pinned,created_at,updated_at'
+const NOTE_LIST_FIELDS = 'id,folder_id,title,pinned,created_at,updated_at'
+const NOTE_FIELDS = `${NOTE_LIST_FIELDS},content`
 
 export function registerNoteTools({ tool, supabase, z }) {
   const getFolder = (id) => getOrThrow(supabase, 'notes_folders', id, FOLDER_FIELDS, 'Folder')
@@ -14,13 +15,15 @@ export function registerNoteTools({ tool, supabase, z }) {
     .max(100000)
     .describe('Markdown: paragraphs, "- " and "1. " lists, # headings, **bold**, *italic*, __underline__, ~~strike~~, [text](https://…)')
 
-  const allNotes = () =>
-    fetchAll(() => supabase.from('notes').select(NOTE_FIELDS).order('pinned', { ascending: false }).order('updated_at', { ascending: false }).order('id', { ascending: true }))
+  const NOTE_ORDER = (q) => q.order('pinned', { ascending: false }).order('updated_at', { ascending: false }).order('id', { ascending: true })
+  const inFolder = (q, folder_id) => (folder_id === undefined ? q : folder_id === null ? q.is('folder_id', null) : q.eq('folder_id', folder_id))
+  /** Markdown preview from the stored 600-char HTML prefix; a tag cut in half at the end is dropped. */
+  const previewOf = (html) => htmlToMarkdown(String(html ?? '').replace(/<[^>]*$/, '')).slice(0, 200)
 
   tool('list_note_folders', { title: 'List note folders', description: 'Note folders with the number of notes in each.', annotations: READ }, async () => {
     const [folders, notes] = await Promise.all([
       supabase.from('notes_folders').select(FOLDER_FIELDS).order('created_at', { ascending: true }).then(unwrap),
-      allNotes(),
+      fetchAll(() => supabase.from('notes').select('id,folder_id').order('id', { ascending: true })),
     ])
     return {
       folders: (folders ?? []).map((f) => ({ ...f, notes: notes.filter((n) => n.folder_id === f.id).length })),
@@ -92,10 +95,22 @@ export function registerNoteTools({ tool, supabase, z }) {
       annotations: READ,
     },
     async ({ folder_id, search, limit }) => {
-      let notes = (await allNotes()).map(present)
-      if (folder_id !== undefined) notes = notes.filter((n) => (n.folder_id ?? null) === folder_id)
       const needle = search?.trim()
-      if (needle) notes = notes.filter((n) => contains(n.title, needle) || contains(n.content, needle))
+      if (!needle) {
+        // The list needs a preview only: read one page and let the database count.
+        const { data, count, error } = await NOTE_ORDER(
+          inFolder(supabase.from('notes').select(`${NOTE_LIST_FIELDS},content_preview`, { count: 'exact' }), folder_id)
+        ).range(0, limit - 1)
+        if (error) throw error
+        return {
+          total: count ?? data.length,
+          notes: data.map(({ content_preview, ...n }) => ({ ...n, preview: previewOf(content_preview) })),
+        }
+      }
+      // Text search matches the Markdown the user sees, so it needs the full text.
+      const notes = (await fetchAll(() => NOTE_ORDER(inFolder(supabase.from('notes').select(NOTE_FIELDS), folder_id))))
+        .map(present)
+        .filter((n) => contains(n.title, needle) || contains(n.content, needle))
       return {
         total: notes.length,
         notes: notes.slice(0, limit).map(({ content, ...n }) => ({ ...n, preview: content.slice(0, 200) })),

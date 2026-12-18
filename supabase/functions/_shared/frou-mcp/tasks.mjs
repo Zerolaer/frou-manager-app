@@ -29,9 +29,9 @@ export function registerTaskTools({ tool, supabase, z }) {
     return query.is('parent_task_id', null).or(`recurring_task_id.is.null,date.lte.${today}`)
   }
 
-  async function fetchProjectTasks(projectId) {
+  async function fetchProjectTasks(projectId, fields = TASK_FIELDS) {
     return fetchAll(() =>
-      boardFilter(supabase.from('tasks_items').select(TASK_FIELDS))
+      boardFilter(supabase.from('tasks_items').select(fields))
         .eq('project_id', projectId)
         .order('board_position', { ascending: true, nullsFirst: false })
         .order('date', { ascending: true })
@@ -42,7 +42,7 @@ export function registerTaskTools({ tool, supabase, z }) {
   async function lastPositionByColumn(projectId) {
     const last = Object.fromEntries(BOARD_COLUMNS.map((c) => [c, 0]))
     if (!projectId) return last
-    for (const t of await fetchProjectTasks(projectId)) {
+    for (const t of await fetchProjectTasks(projectId, 'id,status,board_status,board_position')) {
       const col = effectiveColumn(t)
       last[col] = Math.max(last[col], t.board_position ?? 0)
     }
@@ -100,20 +100,33 @@ export function registerTaskTools({ tool, supabase, z }) {
       annotations: READ,
     },
     async ({ date_from, date_to, status, project_id, search, limit }) => {
-      const rows = await fetchAll(() => {
-        let q = supabase.from('tasks_items').select(TASK_FIELDS)
+      const filtered = (fields, options) => {
+        let q = supabase.from('tasks_items').select(fields, options)
         if (date_from) q = q.gte('date', date_from)
         if (date_to) q = q.lte('date', date_to)
         if (status) q = q.eq('status', status)
         if (project_id === null) q = q.is('project_id', null)
         else if (project_id) q = q.eq('project_id', project_id)
         return q.order('date', { ascending: true }).order('position', { ascending: true }).order('id', { ascending: true })
-      })
+      }
       const needle = search?.trim().toLowerCase()
-      const found = needle
-        ? rows.filter((t) => [t.title, t.description, t.tag].some((v) => String(v ?? '').toLowerCase().includes(needle)))
-        : rows
-      return { total: found.length, truncated: found.length > limit, tasks: found.slice(0, limit) }
+      if (!needle) {
+        // One page plus the database's count instead of every matching row.
+        const { data, count, error } = await filtered(TASK_FIELDS, { count: 'exact' }).range(0, limit - 1)
+        if (error) throw error
+        const total = count ?? data.length
+        return { total, truncated: total > limit, tasks: data }
+      }
+      // Search scans the text columns only, then reads the full rows of the first page.
+      const hits = (await fetchAll(() => filtered('id,title,description,tag'))).filter((t) =>
+        [t.title, t.description, t.tag].some((v) => String(v ?? '').toLowerCase().includes(needle))
+      )
+      const pageIds = hits.slice(0, limit).map((t) => t.id)
+      const byId = new Map()
+      if (pageIds.length) {
+        for (const t of unwrap(await supabase.from('tasks_items').select(TASK_FIELDS).in('id', pageIds)) ?? []) byId.set(t.id, t)
+      }
+      return { total: hits.length, truncated: hits.length > limit, tasks: pageIds.map((id) => byId.get(id)).filter(Boolean) }
     }
   )
 
